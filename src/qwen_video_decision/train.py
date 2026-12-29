@@ -19,6 +19,7 @@ import os
 import random
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -282,6 +283,32 @@ def move_to_device(batch, device):
     return {k: v.to(device) if torch.is_tensor(v) else v for k, v in batch.items()}
 
 
+def _gpu_snapshot() -> dict[str, Any]:
+    """Best-effort GPU memory/utilisation snapshot for heartbeat logs."""
+    info: dict[str, Any] = {"gpu_used_gb": None, "gpu_total_gb": None, "gpu_util_pct": None}
+    try:
+        if torch.cuda.is_available():
+            free, total = torch.cuda.mem_get_info()
+            info["gpu_used_gb"] = round((total - free) / 1e9, 2)
+            info["gpu_total_gb"] = round(total / 1e9, 2)
+            try:
+                info["gpu_util_pct"] = int(torch.cuda.utilization())
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001
+        pass
+    return info
+
+
+def _fmt_minutes(seconds: float | None) -> str:
+    if seconds is None:
+        return "?"
+    seconds = max(0.0, float(seconds))
+    if seconds < 60:
+        return f"{seconds:.0f} 秒"
+    return f"{seconds / 60:.1f} 分钟"
+
+
 @torch.no_grad()
 def evaluate(model, loader, device):
     model.eval()
@@ -329,6 +356,28 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
 
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
     print("[setup] 正在加载处理器与模型（首次运行需从 HuggingFace 下载约 6GB，可能几分钟）...", flush=True)
+    # Heartbeat during model loading/download: print a line every hb_interval
+    # seconds so a long download never looks like a hung cell.
+    setup_interval = float(os.environ.get("QVD_HEARTBEAT_SECONDS", "300"))
+    setup_started = time.time()
+    setup_stop = threading.Event()
+
+    def _setup_heartbeat() -> None:
+        while not setup_stop.is_set():
+            time.sleep(min(5.0, max(1.0, setup_interval / 6.0)))
+            if setup_stop.is_set():
+                break
+            elapsed = time.time() - setup_started
+            print(
+                f"[心跳 {time.strftime('%H:%M:%S')}] 阶段=加载模型/下载权重 | 已用 {_fmt_minutes(elapsed)} | "
+                f"输出目录 {out_dir} | 模型 {mcfg['base']}",
+                flush=True,
+            )
+
+    setup_hb_thread = None
+    if setup_interval > 0:
+        setup_hb_thread = threading.Thread(target=_setup_heartbeat, daemon=True, name="qvd-setup-heartbeat")
+        setup_hb_thread.start()
     processor = AutoProcessor.from_pretrained(
         mcfg["base"], min_pixels=int(mcfg["min_pixels"]), max_pixels=int(mcfg["max_pixels"])
     )
@@ -340,6 +389,8 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         # which fail on this Windows env where triton is unavailable.
         use_kernels=False,
     )
+    setup_stop.set()
+    print(f"[setup] 模型加载完成，用时 {_fmt_minutes(time.time() - setup_started)}", flush=True)
     if mcfg.get("gradient_checkpointing", True):
         model.gradient_checkpointing_enable()
         if hasattr(model, "enable_input_require_grads"):
@@ -428,8 +479,8 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         if current_step < warmup_steps:
             warm = float(current_step) / max(1, warmup_steps)
         else:
-            progress = float(current_step - warmup_steps) / max(1, total_steps - warmup_steps)
-            warm = 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
+            sched_progress = float(current_step - warmup_steps) / max(1, total_steps - warmup_steps)
+            warm = 0.5 * (1.0 + math.cos(math.pi * min(1.0, sched_progress)))
         return warm * lr_state["scale"]
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, _lr_lambda)
@@ -453,6 +504,21 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     optimizer.zero_grad()
     model.train()
     t0 = time.time()
+
+    # ---- live progress shared with the heartbeat thread ----
+    hb_interval = float(os.environ.get("QVD_HEARTBEAT_SECONDS", "300"))
+    progress: dict[str, Any] = {
+        "phase": "准备",
+        "epoch": 0,
+        "micro": 0,
+        "pending": 0,
+        "accum_loss": 0.0,
+        "last_loss": None,
+        "last_micro_s": None,
+        "micro_total": len(train_loader) * epochs,
+        "train_started": None,
+        "micro_times": [],
+    }
 
     # ---- restore training state when resuming from a checkpoint ----
     resume_micro = 0
@@ -490,15 +556,31 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             shutil.rmtree(old, ignore_errors=True)
 
     def _write_state(status: str, epoch_idx: int, loss: float | None) -> None:
+        elapsed = time.time() - t0
+        gpu = _gpu_snapshot()
+        eta_s = None
+        if status == "running" and step > 0 and elapsed > 0:
+            eta_s = max(0.0, elapsed / step * (total_steps - step))
         state = {
             "status": status,
+            "phase": progress["phase"],
             "step": step,
             "total_steps": total_steps,
             "epoch": epoch_idx,
             "epochs": epochs,
+            "micro": micro,
+            "micro_total": progress["micro_total"],
+            "pending": pending,
+            "grad_accum": grad_accum,
             "loss": round(loss, 4) if loss is not None else None,
+            "last_micro_loss": round(progress["last_loss"], 4) if progress["last_loss"] is not None else None,
+            "last_micro_s": round(progress["last_micro_s"], 2) if progress["last_micro_s"] is not None else None,
             "val_loss": round(best_val, 4) if best_val != float("inf") else None,
-            "elapsed_s": round(time.time() - t0, 1),
+            "elapsed_s": round(elapsed, 1),
+            "eta_s": round(eta_s, 1) if eta_s is not None else None,
+            "gpu_used_gb": gpu["gpu_used_gb"],
+            "gpu_total_gb": gpu["gpu_total_gb"],
+            "gpu_util_pct": gpu["gpu_util_pct"],
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
         try:
@@ -529,12 +611,81 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
+    def _heartbeat_loop() -> None:
+        """Print a rolling progress line every ``hb_interval`` seconds.
+
+        Runs even while a single forward/backward pass is still in flight, so a
+        long first microbatch never looks like a hung cell.
+        """
+        last_print = time.time()
+        while not progress.get("stop"):
+            time.sleep(min(5.0, max(1.0, hb_interval / 6.0)))
+            if progress.get("stop"):
+                break
+            now = time.time()
+            if now - last_print < hb_interval:
+                continue
+            last_print = now
+            elapsed = now - t0
+            gpu = _gpu_snapshot()
+            if gpu["gpu_used_gb"] is not None:
+                gpu_txt = f"GPU {gpu['gpu_used_gb']}/{gpu['gpu_total_gb']}GB"
+                if gpu["gpu_util_pct"] is not None:
+                    gpu_txt += f" 利用率 {gpu['gpu_util_pct']}%"
+            else:
+                gpu_txt = "GPU n/a"
+            pct = 100.0 * step / total_steps if total_steps else 0.0
+            if pending > 0:
+                cur_loss = accum_loss / pending
+            else:
+                cur_loss = progress["last_loss"]
+            eta_s = (elapsed / step * (total_steps - step)) if step > 0 and elapsed > 0 else None
+            times = progress["micro_times"][-10:]
+            avg_micro = sum(times) / len(times) if times else None
+            loss_txt = f"{cur_loss:.4f}" if cur_loss is not None else "等待首个微批"
+            micro_txt = f"{avg_micro:.1f}s" if avg_micro is not None else "?"
+            line = (
+                f"[心跳 {time.strftime('%H:%M:%S')}] 阶段={progress['phase']} | "
+                f"epoch {progress['epoch']}/{epochs} | 优化步 {step}/{total_steps} ({pct:.1f}%) | "
+                f"微批 {progress['micro']}/{progress['micro_total']} (累积 {pending}/{grad_accum}) | "
+                f"loss={loss_txt} | 已用 {_fmt_minutes(elapsed)} | 预计剩余 {_fmt_minutes(eta_s)} | "
+                f"最近微批 {micro_txt} | {gpu_txt}"
+            )
+            print(line, flush=True)
+            try:
+                with log_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({
+                        "heartbeat": True,
+                        "phase": progress["phase"],
+                        "step": step,
+                        "total_steps": total_steps,
+                        "epoch": progress["epoch"],
+                        "epochs": epochs,
+                        "micro": progress["micro"],
+                        "micro_total": progress["micro_total"],
+                        "pending": pending,
+                        "grad_accum": grad_accum,
+                        "loss": round(cur_loss, 4) if cur_loss is not None else None,
+                        "elapsed_s": round(elapsed, 1),
+                        "eta_s": round(eta_s, 1) if eta_s is not None else None,
+                        **gpu,
+                    }) + "\n")
+            except OSError:
+                pass
+            _write_state("running", max(0, progress["epoch"] - 1), cur_loss)
+
+    hb_thread: threading.Thread | None = None
+    if hb_interval > 0:
+        hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True, name="qvd-heartbeat")
+        hb_thread.start()
+
     def _optimizer_step(epoch_idx: int) -> bool:
         """Run one optimizer step; return True if training should stop early."""
         nonlocal step, accum_loss, pending, best_val, evals_since_best
         nonlocal evals_since_lr, best_step, stopped_early
         if pending == 0:
             return False
+        progress["phase"] = "训练（优化步）"
         if pending < grad_accum:
             scale = grad_accum / pending
             for p in model.parameters():
@@ -545,6 +696,21 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         scheduler.step()
         optimizer.zero_grad()
         step += 1
+        elapsed = time.time() - t0
+        step_loss = accum_loss / pending
+        eta_s = (elapsed / step * (total_steps - step)) if step > 0 and elapsed > 0 else None
+        gpu = _gpu_snapshot()
+        gpu_txt = (
+            f" | GPU {gpu['gpu_used_gb']}/{gpu['gpu_total_gb']}GB"
+            if gpu["gpu_used_gb"] is not None else ""
+        )
+        print(
+            f"[step {step}/{total_steps} {100.0 * step / total_steps:.1f}%] "
+            f"epoch {epoch_idx + 1}/{epochs} | loss {step_loss:.4f} | "
+            f"lr {optimizer.param_groups[0]['lr']:.2e} | 已用 {_fmt_minutes(elapsed)} | "
+            f"预计剩余 {_fmt_minutes(eta_s)}{gpu_txt}",
+            flush=True,
+        )
         if step % int(tr.get("logging_steps", 5)) == 0:
             _log({
                 "step": step,
@@ -552,10 +718,13 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 "loss": round(accum_loss / pending, 4),
                 "lr": round(optimizer.param_groups[0]["lr"], 8),
                 "elapsed_s": round(time.time() - t0, 1),
+                "progress_pct": round(100.0 * step / total_steps, 1) if total_steps else None,
             })
             _write_state("running", epoch_idx, accum_loss / pending)
         if step % int(tr.get("eval_steps", 40)) == 0:
+            progress["phase"] = "验证中"
             val_loss = evaluate(model, val_loader, device)
+            progress["phase"] = "保存 checkpoint"
             improved = val_loss < best_val - es_min_delta
             if improved:
                 best_val = val_loss
@@ -575,15 +744,18 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 "best_step": best_step,
                 "evals_since_best": evals_since_best,
                 "lr": round(optimizer.param_groups[0]["lr"], 8),
+                "progress_pct": round(100.0 * step / total_steps, 1) if total_steps else None,
             })
             _write_state("running", epoch_idx, accum_loss / pending)
             if tr.get("eval_strategy", "steps") != "no":
                 ckpt = out_dir / f"checkpoint-{step}"
+                print(f"[save] 正在保存 checkpoint-{step} 并同步到 Google Drive...", flush=True)
                 model.save_pretrained(ckpt)
                 processor.save_pretrained(ckpt)
                 _save_train_state(ckpt)
                 _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
                 _prune_checkpoints(int(tr.get("save_total_limit", 0)))
+                print(f"[save] checkpoint-{step} 已保存并同步完成", flush=True)
             # LR plateau adaptation: lower the LR when validation stalls.
             if lr_patience > 0 and evals_since_lr >= lr_patience:
                 cur_lr = optimizer.param_groups[0]["lr"]
@@ -597,6 +769,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             if es_patience > 0 and evals_since_best >= es_patience:
                 stopped_early = True
                 _log({"step": step, "early_stop": True, "best_val_loss": round(best_val, 4), "best_step": best_step})
+            progress["phase"] = "训练（微批前向/反向）"
         accum_loss = 0.0
         pending = 0
         return stopped_early
@@ -611,6 +784,9 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 # resumed run continues exactly where it stopped.
                 micro += 1
                 continue
+            progress["phase"] = "训练（微批前向/反向）"
+            progress["epoch"] = epoch + 1
+            progress["pending"] = pending
             t_micro = time.time()
             batch = move_to_device(batch, device)
             outputs = model(**batch)
@@ -619,9 +795,18 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             accum_loss += float(raw_loss.detach().cpu())
             pending += 1
             micro += 1
+            micro_s = time.time() - t_micro
+            progress.update({
+                "micro": micro,
+                "pending": pending,
+                "accum_loss": accum_loss,
+                "last_loss": float(raw_loss.detach().cpu()),
+                "last_micro_s": micro_s,
+                "micro_times": (progress["micro_times"] + [micro_s])[-20:],
+            })
             print(
                 f"[train] epoch {epoch + 1}/{epochs} | 累积 {pending}/{grad_accum} | "
-                f"loss {float(raw_loss.detach().cpu()):.4f} | 本微批 {time.time() - t_micro:.1f}s | "
+                f"loss {float(raw_loss.detach().cpu()):.4f} | 本微批 {micro_s:.1f}s | "
                 f"已用 {time.time() - t0:.0f}s | 已优化 {step}/{total_steps} 步",
                 flush=True,
             )
@@ -637,13 +822,16 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         if not ckpt.exists():
             # Save an epoch-end checkpoint under the same checkpoint-<step>
             # name so resume, Drive restore and pruning all recognize it.
+            print(f"[save] epoch {epoch + 1} 结束，保存 checkpoint-{step} 并同步到 Google Drive...", flush=True)
             model.save_pretrained(ckpt)
             processor.save_pretrained(ckpt)
             _save_train_state(ckpt)
             _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
             _prune_checkpoints(int(tr.get("save_total_limit", 0)))
+            print(f"[save] checkpoint-{step} 已保存并同步完成", flush=True)
 
     # Export the best validation weights as the final adapter.
+    progress["phase"] = "导出 final"
     final_dir = out_dir / "final"
     if best_step > 0 and best_dir.exists():
         if final_dir.exists():
@@ -656,6 +844,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     _sync_to_drive(final_dir, drive_root)
     _sync_to_drive(best_dir, drive_root)
     _sync_to_drive(log_path, drive_root)
+    progress["stop"] = True
     _write_state("finished", epochs - 1, None)
     print(f"done: {final_dir} (best_step={best_step}, best_val_loss={best_val:.4f}, early_stopped={stopped_early})", flush=True)
     if drive_root:

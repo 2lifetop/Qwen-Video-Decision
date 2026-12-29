@@ -134,6 +134,7 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 | 验证/保存更频繁 | `eval_steps: 10`（同时 `save_total_limit` 别太大，Drive 占用会涨） |
 | 换新实验、不覆盖旧结果 | `output_dir: outputs/qwen2.5-vl-3b-lora-v3`（评测、导出、下载、Drive 目录会自动跟随） |
 | 从零重训（不用续训） | 换新 `output_dir`（推荐）；或 `resume: False`（会覆盖同名目录） |
+| 调整心跳汇报间隔 | `heartbeat_seconds: 300`（默认每 5 分钟一行滚动汇总；改小如 60 更频繁，0=关闭） |
 | 不把 checkpoint 存 Drive | 把 `train_colab.yaml` 的 `drive_sync_dir` 改成 `null` 或删掉该行 |
 
 **续训注意**：已有 checkpoint 时继续训练，不要改 `per_device_train_batch_size`、
@@ -161,12 +162,20 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
   Colab 预装 datasets 与 transformers 5.x 的 hub 版本要求冲突。新版 `scripts/setup_colab.sh` 已加入
   `datasets>=5.2` 修复；重新执行克隆格（会 `git pull` 最新代码）后再跑装包格即可。
   也可以手动运行：`pip install -U "datasets>=5.2" "huggingface-hub>=2.4,<3"`。
-- **训练格只显示 `$ python -m qwen_video_decision.train ...`、看起来“没进度”**：
-  首次运行要下载约 6GB 模型并加载到 GPU（显存涨到 20GB 左右属正常），之后每个微批都会打印一行
-  `[train] epoch ... | 累积 k/8 | loss ... | 本微批耗时 | 已优化 n/总步数`；每 5 个优化步打印一次
-  loss/lr 并写入 `state.json`，每 25 步验证并保存 checkpoint。训练格现在用 `python -u` 无缓冲输出，
-  旧版 Notebook 可在训练命令前加 `-u` 或运行 `sys.executable, "-u", "-m", ...`。
-  进度也会写入 `outputs/<运行名>/train_log.jsonl` 与 Google Drive 的 `state.json`，可随时查看。
+- **训练看起来“没进度”/ 需要实时监控**：训练脚本现在有**后台心跳线程**，即使单个微批很慢或卡住，
+  也会每 `heartbeat_seconds`（默认 **300 秒 = 5 分钟**）打印一行滚动汇总，形如：
+  ```
+  [心跳 18:43:42] 阶段=训练（微批前向/反向） | epoch 1/3 | 优化步 3/255 (1.2%) | 微批 21/1360 (累积 5/8) | loss=0.6123 | 已用 6.2 分钟 | 预计剩余 48.5 分钟 | 最近微批 42.1s | GPU 20.8/22.5GB 利用率 97%
+  ```
+  - 阶段会显示：`加载模型/下载权重`、`训练（微批前向/反向）`、`训练（优化步）`、`验证中`、`保存 checkpoint`、`导出 final`
+  - 另外每个**微批**打印 `[train] ... 累积 k/8 | loss ... | 本微批耗时`，每个**优化步**打印
+    `[step n/255 1.2%] loss ... | lr ... | 已用 | 预计剩余 | GPU`，验证/保存时打印 `[save] ...`
+  - 心跳同时写入 `outputs/<运行名>/train_log.jsonl`（`"heartbeat": true`）和 `state.json`（含
+    `phase / micro / micro_total / pending / eta_s / gpu_used_gb / gpu_util_pct / updated_at`），
+    也会同步到 Google Drive，可在 Colab 外查看
+  - 心跳间隔可用快捷设置里的 `heartbeat_seconds` 调整（写入环境变量 `QVD_HEARTBEAT_SECONDS`）
+  - 训练格用 `python -u` 无缓冲输出；旧版 Notebook 请在训练命令前加 `-u`
+  - 首次运行要下载约 6GB 模型并加载到 GPU（显存涨到 20GB 左右属正常）
 - **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
 - **速度慢/显存利用率低**：`dataloader_num_workers` 可提到 4；确认 GPU 是 A100 而非 T4（Colab 免费版可能给 T4，

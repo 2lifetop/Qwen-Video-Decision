@@ -82,9 +82,13 @@ Log = Callable[[str], None]
 # Overrides (quick-settings) helpers
 # ---------------------------------------------------------------------------
 def apply_overrides(cfg: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    """Apply a flat OVERRIDES dict (from the notebook) onto a parsed YAML config."""
+    """Apply a flat OVERRIDES dict (from the notebook) onto a parsed YAML config.
+
+    ``resume`` and ``heartbeat_seconds`` are runtime switches (CLI flag / env
+    var), not YAML config keys, so they are skipped here.
+    """
     for key, value in overrides.items():
-        if key == "resume":
+        if key in ("resume", "heartbeat_seconds"):
             continue
         if key in MODEL_KEYS:
             cfg.setdefault("model", {})[key] = value
