@@ -112,6 +112,21 @@ def _update_drive_manifest(drive: Path, item: Path) -> None:
         print(f"[warn] failed to update drive manifest: {exc}")
 
 
+def _drive_run_root(drive_root: str | None, out_dir: Path) -> str | None:
+    """Namespace the Drive sync dir by run name (output_dir's last segment).
+
+    Each run then keeps its own checkpoints/manifest on Drive, so switching
+    ``output_dir`` starts a fresh run instead of restoring another run's
+    checkpoints, and two runs never prune each other's checkpoints.
+    """
+    if not drive_root:
+        return None
+    root = Path(drive_root)
+    if root.name == out_dir.name:
+        return str(root)
+    return str(root / out_dir.name)
+
+
 def _latest_checkpoint(out_dir: Path) -> Path | None:
     ckpts = []
     for p in out_dir.glob("checkpoint-*"):
@@ -141,11 +156,17 @@ def _restore_checkpoints_from_drive(out_dir: Path, drive_root: str | None, keep:
         if not dst.exists():
             shutil.copytree(src, dst)
             print(f"[drive] restored checkpoint from Drive: {src.name}")
-    # Also restore the latest train_log / state for continuity.
+    # Also restore the latest train_log / state for continuity, and best/final
+    # adapters so evaluation/export works even if training already finished.
     for name in ("train_log.jsonl", "state.json"):
         src = drive / name
         if src.exists() and not (out_dir / name).exists():
             shutil.copy2(src, out_dir / name)
+            print(f"[drive] restored {name} from Drive")
+    for name in ("best", "final"):
+        src = drive / name
+        if src.is_dir() and not (out_dir / name).exists():
+            shutil.copytree(src, out_dir / name)
             print(f"[drive] restored {name} from Drive")
 
 
@@ -290,6 +311,9 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     if not drive_root:
         drive_root = os.environ.get("QVD_DRIVE_SYNC_DIR") or None
     drive_root = _resolve_drive_root(drive_root)
+    # Namespace each run by its output_dir name so changing output_dir starts a
+    # fresh run instead of restoring another run's checkpoints from Drive.
+    drive_root = _drive_run_root(drive_root, out_dir)
     if resume and _latest_checkpoint(out_dir) is None and drive_root:
         _restore_checkpoints_from_drive(out_dir, drive_root)
     resume_ckpt = _latest_checkpoint(out_dir) if resume else None
@@ -355,9 +379,16 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
 
     g = torch.Generator()
     g.manual_seed(int(tr.get("seed", 42)))
+    # On Windows (spawn) the lambda collate_fn cannot be pickled for worker
+    # processes, so keep workers at 0 there; on Linux/Colab honor the config.
+    num_workers = int(tr.get("dataloader_num_workers", 0))
+    if os.name == "nt" and num_workers > 0:
+        print(f"[warn] dataloader_num_workers={num_workers} ignored on Windows; using 0")
+        num_workers = 0
     train_loader = DataLoader(
         train_ds, batch_size=int(tr["per_device_train_batch_size"]), shuffle=True,
-        collate_fn=lambda b: collate_fn(b, pad_id), num_workers=0, generator=g,
+        collate_fn=lambda b: collate_fn(b, pad_id), num_workers=num_workers,
+        persistent_workers=num_workers > 0, generator=g,
     )
     val_loader = DataLoader(
         val_ds, batch_size=int(tr.get("per_device_eval_batch_size", 1)), shuffle=False,
@@ -579,12 +610,15 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         _optimizer_step(epoch)
         if stopped_early:
             break
-        ckpt = out_dir / f"checkpoint-epoch{epoch + 1}"
-        model.save_pretrained(ckpt)
-        processor.save_pretrained(ckpt)
-        _save_train_state(ckpt)
-        _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
-        _prune_checkpoints(int(tr.get("save_total_limit", 0)))
+        ckpt = out_dir / f"checkpoint-{step}"
+        if not ckpt.exists():
+            # Save an epoch-end checkpoint under the same checkpoint-<step>
+            # name so resume, Drive restore and pruning all recognize it.
+            model.save_pretrained(ckpt)
+            processor.save_pretrained(ckpt)
+            _save_train_state(ckpt)
+            _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
+            _prune_checkpoints(int(tr.get("save_total_limit", 0)))
 
     # Export the best validation weights as the final adapter.
     final_dir = out_dir / "final"

@@ -1,6 +1,6 @@
-# Colab (A100 40GB) 训练方案
+# Colab（L4 22.5GB / A100 40GB）训练方案
 
-目标：把本项目迁移到 Google Colab（A100 40GB）训练 Qwen2.5-VL-3B LoRA 决策模型，
+目标：把本项目迁移到 Google Colab 训练 Qwen2.5-VL-3B LoRA 决策模型，
 尽量利用显存、降低断线损失、并保证结果可复现。
 
 ## 1. 环境要点（最重要）
@@ -16,7 +16,8 @@ eva-decord>=0.6.1      opencv-python-headless>=4.10  pyyaml  safetensors  einops
 - torchvision 0.26 移除了 `io.read_video`，项目统一用 `eva-decord` 解码视频（代码里已默认
   `FORCE_QWENVL_VIDEO_READER=decord`）。
 - 训练脚本已设置 `use_kernels=False`，避免 transformers 5.x 自动拉取需要 triton 的 liger kernel。
-- 已在本地验证 `eva-decord` 有 Linux cp312 轮子（`libdecord.so`），Colab 可直接安装。
+- 已在本地验证 `eva-decord` 有 Linux cp312 与 cp313 轮子（`libdecord.so`），
+  Colab 当前（Python 3.13）可直接安装。
 
 ## 2. 数据方案（v2，已在本地生成逻辑，Colab 内可重新生成）
 
@@ -30,20 +31,22 @@ eva-decord>=0.6.1      opencv-python-headless>=4.10  pyyaml  safetensors  einops
 - 独立评分集 `data/eval_set/eval.jsonl`（160 条，种子 777，带 `eval_` 前缀）同样用 v2 生成，与训练集不重叠。
 - 生成数据约 1600 个 mp4，38 MB 左右，Colab 磁盘可轻松容纳；如已 clone 仓库后本地无数据，直接运行生成命令即可。
 
-## 3. A100 40GB 训练配置（`configs/train_colab.yaml`）
+## 3. Colab 训练配置（`configs/train_colab.yaml`）
 
-| 项 | 本地 16GB | Colab A100 40GB | 说明 |
-|---|---|---|---|
-| batch / 梯度累积 | 1 × 8 | **4 × 4** | 有效 batch 16；显存够用，吞吐更高 |
-| eval batch | 1 | 2 | 验证 120 条 |
-| eval/save 间隔 | 20 步 | **25 步** | 约 1360/4/4=85 步/epoch，3 epoch≈255 步 |
-| save_total_limit | 3 | **2** | checkpoint 约 120MB/个，减少 Drive 占用 |
-| 像素预算 | 200704–401408 | 不变 | 与本地结果可比；OOM 时降 `max_pixels` 或 batch |
-| 早停 | 6 次验证不改善 | 不变 | 同时带学习率平台衰减（连续 3 次不改善 ×0.5） |
-| 最佳权重 | `final` 自动取验证最优 | 不变 | 避免最后一轮过拟合 |
+默认按 **L4（22.5GB，实测可用）** 配置；A100 40GB 显存更宽裕，可在快捷设置格改大 batch。
 
-预估耗时：A100 40GB 上单步（batch 4）约 3–5 秒，255 步约 **15–25 分钟**（不含数据编码），
-远快于本地 16GB 的约 9 小时。实际以 Colab 首次运行日志为准。
+| 项 | 本地 16GB | Colab 默认（L4 安全） | A100 40GB 可尝试 | 说明 |
+|---|---|---|---|---|
+| batch / 梯度累积 | 1 × 8 | **2 × 8** | 4 × 4 | 有效 batch 均为 16 |
+| eval batch | 1 | **1** | 2 | 验证 120 条 |
+| eval/save 间隔 | 20 步 | **25 步** | 25 步 | 1360/2/8=85 步/epoch，3 epoch≈255 步 |
+| save_total_limit | 3 | **2** | 2 | checkpoint 约 120MB/个，减少 Drive 占用 |
+| 像素预算 | 200704–401408 | 不变 | 不变 | 与本地结果可比；OOM 时降 `max_pixels` 或 batch |
+| 早停 | 6 次验证不改善 | 不变 | 不变 | 同时带学习率平台衰减（连续 3 次不改善 ×0.5） |
+| 最佳权重 | `final` 自动取验证最优 | 不变 | 不变 | 避免最后一轮过拟合 |
+
+实际耗时以 Colab 首次运行日志为准；L4 单卡算力与本地 5060 Ti 接近，但 22.5GB 显存可开更大
+batch、数据中心卡性能更稳定，总体预计比本地快约 1–2 倍（不是数量级提升）。
 
 ## 4. 断线续训（Colab 关键）
 
@@ -75,31 +78,57 @@ train:
 | 每次状态更新 | `state.json`（进度/loss） |
 | 训练结束 | `final/`（最佳权重导出）、`train_log.jsonl`、`state.json` |
 
+> 每个训练按 `output_dir` 最后一段目录名在 Drive 上单独建子目录
+> （如 `checkpoints/qwen2.5-vl-3b-lora-v2/`、`results/qwen2.5-vl-3b-lora-v2/`），
+> 改 `output_dir` 开新实验时不会和旧训练混在一起，也不会误恢复旧训练的 checkpoint。
+
 - Drive 端自动维护 `_drive_manifest.json`，记录已保存的文件/目录、大小、更新时间，可随时核对成果是否落盘。
 - Drive 端只保留最近 `save_total_limit`（默认 2）个 checkpoint，避免配额膨胀。
 - **断线续训**：Colab 重启后本地 `outputs/` 为空时，`--resume` 会自动从 Drive 把最新 checkpoint、
   `train_log.jsonl`、`state.json` 拷回本地，再继续训练；若本地已有 checkpoint，则直接用本地的。
-- **保存最终成果到 Drive**：Notebook 最后两格会运行
-  `python -m qwen_video_decision.export_to_drive --run-dir outputs/qwen2.5-vl-3b-lora-v2 --drive-dir /content/drive/MyDrive/qwen-video-decision/results --reports reports/eval_lora_colab.json reports/data_report.md`，
-  把 `final/`、`best/`、日志、评测报告复制到 Drive 的 `results/` 目录，并打包成
+- **保存最终成果到 Drive**：Notebook 的导出格会运行
+  `python -m qwen_video_decision.export_to_drive --run-dir outputs/qwen2.5-vl-3b-lora-v2 --drive-dir /content/drive/MyDrive/qwen-video-decision/results/qwen2.5-vl-3b-lora-v2 --reports reports/eval_lora_colab.json reports/data_report.md`，
+  把 `final/`、`best/`、日志、评测报告复制到 Drive 的 `results/<运行名>/` 目录，并打包成
   `qwen_video_decision_results.zip` 供下载；同时写出 `_export_manifest.json` 记录导出清单和大小。
-- 想下载到本地：直接 `files.download("/content/drive/MyDrive/qwen-video-decision/results/qwen_video_decision_results.zip")`，
+- 想下载到本地：直接 `files.download("/content/drive/MyDrive/qwen-video-decision/results/qwen2.5-vl-3b-lora-v2/qwen_video_decision_results.zip")`，
   或到 Google Drive 网页端 `MyDrive/qwen-video-decision/` 查看。
 
-## 5. 操作步骤（Notebook：`scripts/colab_train.ipynb`）
+## 5. 训练设置快捷修改（Notebook 中的 `OVERRIDES` 代码格）
 
-1. 上传 notebook 到 Colab，运行时选 **A100 40GB**。
-2. 挂载 Drive（第 0 格）。
-3. `git clone` 仓库（第 1 格）。
-4. 运行 `bash scripts/setup_colab.sh`（第 2 格）。
-5. 生成 v2 数据 + 独立评分集（第 3 格）。
-6. 运行训练（第 4 格，带 `--resume` 和 Drive 同步环境变量）。
-7. 断线后：重新执行第 0、1、2 格（挂载/克隆/装包），再执行第 4 格，会自动续训。
-8. 训练完执行评测（第 5 格），下载结果（第 6 格）。
+Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者用的：只改 `OVERRIDES` 里的数字，
+运行后会把值写回 `configs/train_colab.yaml`，并打印生效配置、有效 batch、每 epoch 步数、
+总步数、验证次数和“本次改动了哪些项”。
 
-## 6. 常见问题与调参
+| 想做什么 | 改哪个键 |
+|---|---|
+| 先快速跑通/看效果 | `num_train_epochs: 1` |
+| L4 OOM | `per_device_train_batch_size: 1`，同时 `gradient_accumulation_steps: 16`（有效 batch 保持 16） |
+| A100 40GB 想更快 | `per_device_train_batch_size: 4`，`gradient_accumulation_steps: 4`，可试 `per_device_eval_batch_size: 2` |
+| 省显存/提速 | `max_pixels: 200704`（每帧分辨率减半）、`fps: 1.0` 或 `max_video_frames: 12` |
+| 验证/保存更频繁 | `eval_steps: 10`（同时 `save_total_limit` 别太大，Drive 占用会涨） |
+| 换新实验、不覆盖旧结果 | `output_dir: outputs/qwen2.5-vl-3b-lora-v3`（评测、导出、下载、Drive 目录会自动跟随） |
+| 从零重训（不用续训） | 换新 `output_dir`（推荐）；或 `resume: False`（会覆盖同名目录） |
+| 不把 checkpoint 存 Drive | 把 `train_colab.yaml` 的 `drive_sync_dir` 改成 `null` 或删掉该行 |
 
-- **OOM**：把 `train_colab.yaml` 的 `per_device_train_batch_size` 降到 2（梯度累积改 8 保持有效 batch），
+**续训注意**：已有 checkpoint 时继续训练，不要改 `per_device_train_batch_size`、
+`gradient_accumulation_steps`、`learning_rate`（优化器状态和学习率调度与它们绑定），
+否则请换新 `output_dir` 从头训练；`num_train_epochs`、`eval_steps`、`logging_steps` 可安全调整。
+
+## 6. 操作步骤（Notebook：`scripts/colab_train.ipynb`）
+
+1. 上传 notebook 到 Colab，运行时选 **L4** 或 **A100 40GB**。
+2. 第 1 格：检查 GPU、挂载 Drive（带 3 次重试；失败会提示，训练仍可继续）。
+3. 第 2 格：`git clone` 仓库。
+4. 第 3 格：运行 `bash scripts/setup_colab.sh`。
+5. 第 4 格：生成 v2 数据 + 独立评分集。
+6. 第 5、6 格：按需改 `OVERRIDES` 并运行，预览生效配置。
+7. 第 7 格：开始/继续训练（带 `--resume` 和 Drive 同步）。
+8. 断线后：重新执行第 1、2、3、4 格（挂载/克隆/装包/生成数据），再运行第 6、7 格，会自动续训。
+9. 训练完依次运行评测格、导出格、下载格。
+
+## 7. 常见问题与调参
+
+- **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
 - **速度慢/显存利用率低**：`dataloader_num_workers` 可提到 4；确认 GPU 是 A100 而非 T4（Colab 免费版可能给 T4，
   T4 不支持 bf16，需要把 `dtype`/`bf16` 改为 float16）。

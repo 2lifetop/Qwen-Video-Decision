@@ -1,15 +1,19 @@
-# Colab / A100-40GB LoRA SFT configuration for Qwen2.5-VL-3B.
+# Colab LoRA SFT configuration for Qwen2.5-VL-3B (L4 22.5GB / A100 40GB).
 #
 # Key differences vs configs/train.yaml (local RTX 5060 Ti 16GB):
-# - batch=4 + grad_accum=4 (effective batch 16, same as local 1x8 x2 epochs...)
-#   A100 40GB has enough headroom; if you get OOM lower per_device_train_batch_size to 2.
+# - Default is L4-safe: batch=2 + grad_accum=8 (effective batch 16).
+#   A100 40GB has more headroom and can try batch=4 + grad_accum=4.
+#   If you get OOM lower per_device_train_batch_size to 1 and raise
+#   gradient_accumulation_steps to 16 to keep the effective batch at 16.
 # - save/eval every 25 steps with save_total_limit=2 (checkpoints are ~120MB each
 #   and are synced to Drive; keep Drive usage small).
-# - drive_sync_dir: set to /content/drive/MyDrive/qwen-video-decision/checkpoints
-#   in Colab after mounting Drive; leave null locally.
+# - drive_sync_dir points at /content/drive/MyDrive/qwen-video-decision/checkpoints;
+#   if Drive is not mounted the script warns and keeps results local instead.
 # - resume: run with `--resume` after a Colab disconnect; the latest
 #   checkpoint-<step> (adapter + train_state.pt with optimizer/scheduler) is
 #   restored and training continues from the next batch.
+# - Quick edits: the "训练设置快捷修改" cell in scripts/colab_train.ipynb writes
+#   these values back to this file and prints the effective settings.
 
 model:
   base: Qwen/Qwen2.5-VL-3B-Instruct
@@ -40,9 +44,10 @@ train:
   # Colab free/Pro sessions can be interrupted; --resume picks up from the
   # latest checkpoint. Keep total epochs modest and rely on early stopping.
   num_train_epochs: 3
-  per_device_train_batch_size: 4
-  per_device_eval_batch_size: 2
-  gradient_accumulation_steps: 4
+  # L4 (22.5 GB) safe default; A100 40GB can try batch 4 + accum 4.
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 8
   learning_rate: 1.0e-4
   lr_scheduler_type: cosine
   warmup_ratio: 0.03

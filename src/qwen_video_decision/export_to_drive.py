@@ -1,13 +1,14 @@
 """Export training results (LoRA adapter, logs, reports) to Google Drive.
 
 Works both on Colab (mounted Drive at /content/drive/MyDrive) and locally
-(pass --drive-dir to any directory).
+(pass --drive-dir to any directory). Everything is copied directly into
+``drive_dir`` and zipped into ``drive_dir/<zip_name>``.
 
 Usage:
     python -m qwen_video_decision.export_to_drive \
         --run-dir outputs/qwen2.5-vl-3b-lora-v2 \
-        --drive-dir /content/drive/MyDrive/qwen-video-decision/results \
-        [--reports reports/eval_lora_colab.json reports/eval_comparison.json] \
+        --drive-dir /content/drive/MyDrive/qwen-video-decision/results/qwen2.5-vl-3b-lora-v2 \
+        [--reports reports/eval_lora_colab.json reports/data_report.md] \
         [--zip-name qwen_video_decision_results.zip]
 """
 
@@ -37,6 +38,7 @@ def export_to_drive(
 ) -> dict[str, Any]:
     """Copy final adapter + logs (+ reports) into ``drive_dir`` and zip them.
 
+    ``drive_dir`` is the destination root itself (e.g. one directory per run).
     Returns a summary dict written to ``<drive_dir>/_export_manifest.json``.
     """
     root_path = Path(root) if root else Path(__file__).resolve().parents[2]
@@ -54,14 +56,12 @@ def export_to_drive(
             "Re-run drive.mount('/content/drive') first, or pass --drive-dir to a mounted path."
         )
     drive.mkdir(parents=True, exist_ok=True)
-    results = drive / "results"
-    results.mkdir(parents=True, exist_ok=True)
 
     copied: list[str] = []
     for name in ("final", "best"):
         src = run_path / name
         if src.is_dir():
-            dst = results / name
+            dst = drive / name
             if dst.exists():
                 shutil.rmtree(dst)
             shutil.copytree(src, dst)
@@ -69,13 +69,13 @@ def export_to_drive(
     for name in ("train_log.jsonl", "state.json"):
         src = run_path / name
         if src.exists():
-            dst = results / name
+            dst = drive / name
             shutil.copy2(src, dst)
             copied.append(str(dst))
     if include_checkpoints:
         for ckpt in sorted(run_path.glob("checkpoint-*")):
             if ckpt.is_dir():
-                dst = results / ckpt.name
+                dst = drive / ckpt.name
                 if dst.exists():
                     shutil.rmtree(dst)
                 shutil.copytree(ckpt, dst)
@@ -87,18 +87,28 @@ def export_to_drive(
         if not p.is_absolute():
             p = root_path / p
         if p.exists():
-            dst = results / p.name
+            dst = drive / p.name
             shutil.copy2(p, dst)
             copied.append(str(dst))
             report_paths.append(dst)
 
-    # zip the results directory (exclude any previous zip)
+    # zip only what this export copied (final/best/logs/state/reports)
     zip_path = drive / zip_name
+    manifest_path = drive / "_export_manifest.json"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for f in results.rglob("*"):
-            if f.is_file():
-                zf.write(f, f.relative_to(drive))
+        for c in copied:
+            cp = Path(c)
+            if cp.is_dir():
+                for f in sorted(cp.rglob("*")):
+                    if f.is_file():
+                        zf.write(f, f.relative_to(drive))
+            elif cp.is_file():
+                zf.write(cp, cp.relative_to(drive))
 
+    copied_bytes = sum(
+        _dir_size(Path(c)) if Path(c).is_dir() else Path(c).stat().st_size
+        for c in copied
+    )
     manifest = {
         "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "run_dir": str(run_path),
@@ -106,10 +116,10 @@ def export_to_drive(
         "copied": copied,
         "zip": str(zip_path),
         "zip_size_bytes": zip_path.stat().st_size if zip_path.exists() else 0,
-        "results_size_bytes": _dir_size(results),
+        "results_size_bytes": copied_bytes,
         "reports": [str(p) for p in report_paths],
     }
-    (drive / "_export_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     return manifest
 
 
