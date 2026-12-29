@@ -16,29 +16,29 @@
     "invalid_prediction_lines": 0,
     "unused_predictions": 0,
     "parse_error_rate": 0.0,
-    "accuracy": 0.78125,
-    "accuracy_parsed": 0.78125,
-    "macro_accuracy": 0.78125
+    "accuracy": 0.90625,
+    "accuracy_parsed": 0.90625,
+    "macro_accuracy": 0.90625
   },
   "per_task": {
     "structured_decision": {
       "n": 40,
       "n_parsed": 40,
       "parse_errors": 0,
-      "accuracy": 0.95,
-      "accuracy_parsed": 0.95,
+      "accuracy": 0.975,
+      "accuracy_parsed": 0.975,
       "schema_valid_rate": 1.0,
-      "target_exact_accuracy": 0.95,
+      "target_exact_accuracy": 0.975,
       "color_accuracy": 1.0,
       "shape_accuracy": 1.0,
-      "position_accuracy": 0.95
+      "position_accuracy": 0.975
     },
     "multiple_choice": {
       "n": 40,
       "n_parsed": 40,
       "parse_errors": 0,
-      "accuracy": 0.475,
-      "accuracy_parsed": 0.475,
+      "accuracy": 0.675,
+      "accuracy_parsed": 0.675,
       "schema_valid_rate": 1.0
     },
     "content_review": {
@@ -56,14 +56,14 @@
       "n": 40,
       "n_parsed": 40,
       "parse_errors": 0,
-      "accuracy": 0.7,
-      "accuracy_parsed": 0.7,
+      "accuracy": 0.975,
+      "accuracy_parsed": 0.975,
       "schema_valid_rate": 1.0,
-      "exact_match": 0.7,
-      "top1_accuracy": 0.975,
-      "ndcg@3": 0.979490709225342,
-      "ndcg@4": 0.9939285585909545,
-      "kendall_tau": 0.8833333333333335
+      "exact_match": 0.975,
+      "top1_accuracy": 1.0,
+      "ndcg@3": 0.9995251205694127,
+      "ndcg@4": 0.9995530471609644,
+      "kendall_tau": 0.9916666666666666
     }
   },
   "details": [
@@ -358,7 +358,7 @@
       "id": "eval_multiple_choice_0001",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -386,14 +386,14 @@
       "id": "eval_multiple_choice_0005",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
       "id": "eval_multiple_choice_0006",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -414,14 +414,14 @@
       "id": "eval_multiple_choice_0009",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
       "id": "eval_multiple_choice_0010",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -456,7 +456,7 @@
       "id": "eval_multiple_choice_0015",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -470,7 +470,7 @@
       "id": "eval_multiple_choice_0017",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -512,7 +512,7 @@
       "id": "eval_multiple_choice_0023",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -526,7 +526,7 @@
       "id": "eval_multiple_choice_0025",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -561,14 +561,14 @@
       "id": "eval_multiple_choice_0030",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": true,
+      "correct": false,
       "parse_error": null
     },
     {
       "id": "eval_multiple_choice_0031",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -596,7 +596,7 @@
       "id": "eval_multiple_choice_0035",
       "task": "multiple_choice",
       "status": "ok",
-      "correct": true,
+      "correct": false,
       "parse_error": null
     },
     {
@@ -631,7 +631,7 @@
       "id": "eval_recommendation_ranking_0000",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -645,7 +645,7 @@
       "id": "eval_recommendation_ranking_0002",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -673,7 +673,7 @@
       "id": "eval_recommendation_ranking_0006",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -722,7 +722,7 @@
       "id": "eval_recommendation_ranking_0013",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -757,7 +757,7 @@
       "id": "eval_recommendation_ranking_0018",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -771,7 +771,7 @@
       "id": "eval_recommendation_ranking_0020",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -785,14 +785,14 @@
       "id": "eval_recommendation_ranking_0022",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
       "id": "eval_recommendation_ranking_0023",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -827,14 +827,14 @@
       "id": "eval_recommendation_ranking_0028",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
       "id": "eval_recommendation_ranking_0029",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -869,7 +869,7 @@
       "id": "eval_recommendation_ranking_0034",
       "task": "recommendation_ranking",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {
@@ -1023,7 +1023,7 @@
       "id": "eval_structured_decision_0016",
       "task": "structured_decision",
       "status": "ok",
-      "correct": false,
+      "correct": true,
       "parse_error": null
     },
     {

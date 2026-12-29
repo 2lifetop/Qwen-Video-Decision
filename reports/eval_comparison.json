@@ -1,5 +1,14 @@
 {
   "eval_split": "data/eval_set/eval.jsonl",
+  "n_samples": 160,
+  "model": "Qwen/Qwen2.5-VL-3B-Instruct",
+  "adapter": "outputs/qwen2.5-vl-3b-lora/final",
+  "training": {
+    "epochs": 3,
+    "steps": 360,
+    "train_samples": 960,
+    "val_samples": 120
+  },
   "base": {
     "overall": {
       "n": 160,
@@ -29,70 +38,24 @@
         "schema_valid_rate": 0.0,
         "parse_errors": 0
       }
-    },
-    "per_task_full": {
-      "structured_decision": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.4,
-        "accuracy_parsed": 0.4,
-        "schema_valid_rate": 0.4,
-        "target_exact_accuracy": 0.4,
-        "color_accuracy": 0.45,
-        "shape_accuracy": 0.4,
-        "position_accuracy": 0.45
-      },
-      "multiple_choice": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.0,
-        "accuracy_parsed": 0.0,
-        "schema_valid_rate": 0.0
-      },
-      "content_review": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 1.0,
-        "accuracy_parsed": 1.0,
-        "schema_valid_rate": 1.0,
-        "verdict_accuracy": 1.0,
-        "category_accuracy": 1.0,
-        "joint_accuracy": 1.0
-      },
-      "recommendation_ranking": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.0,
-        "accuracy_parsed": 0.0,
-        "schema_valid_rate": 0.0,
-        "exact_match": 0.0,
-        "top1_accuracy": 0.0,
-        "ndcg@3": 0.0,
-        "ndcg@4": 0.0,
-        "kendall_tau": 0.0
-      }
     }
   },
   "lora": {
     "overall": {
       "n": 160,
-      "accuracy": 0.78125,
+      "accuracy": 0.90625,
       "schema_valid_rate": 1.0,
       "parse_error_rate": 0.0,
-      "macro_accuracy": 0.78125
+      "macro_accuracy": 0.90625
     },
     "per_task": {
       "structured_decision": {
-        "accuracy": 0.95,
+        "accuracy": 0.975,
         "schema_valid_rate": 1.0,
         "parse_errors": 0
       },
       "multiple_choice": {
-        "accuracy": 0.475,
+        "accuracy": 0.675,
         "schema_valid_rate": 1.0,
         "parse_errors": 0
       },
@@ -102,56 +65,18 @@
         "parse_errors": 0
       },
       "recommendation_ranking": {
-        "accuracy": 0.7,
+        "accuracy": 0.975,
         "schema_valid_rate": 1.0,
         "parse_errors": 0
-      }
-    },
-    "per_task_full": {
-      "structured_decision": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.95,
-        "accuracy_parsed": 0.95,
-        "schema_valid_rate": 1.0,
-        "target_exact_accuracy": 0.95,
-        "color_accuracy": 1.0,
-        "shape_accuracy": 1.0,
-        "position_accuracy": 0.95
-      },
-      "multiple_choice": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.475,
-        "accuracy_parsed": 0.475,
-        "schema_valid_rate": 1.0
-      },
-      "content_review": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 1.0,
-        "accuracy_parsed": 1.0,
-        "schema_valid_rate": 1.0,
-        "verdict_accuracy": 1.0,
-        "category_accuracy": 1.0,
-        "joint_accuracy": 1.0
-      },
-      "recommendation_ranking": {
-        "n": 40,
-        "n_parsed": 40,
-        "parse_errors": 0,
-        "accuracy": 0.7,
-        "accuracy_parsed": 0.7,
-        "schema_valid_rate": 1.0,
-        "exact_match": 0.7,
-        "top1_accuracy": 0.975,
-        "ndcg@3": 0.979490709225342,
-        "ndcg@4": 0.9939285585909545,
-        "kendall_tau": 0.8833333333333335
       }
     }
+  },
+  "previous_1epoch_lora": {
+    "overall_accuracy": 0.7812,
+    "schema_valid_rate": 1.0,
+    "structured_decision": 0.95,
+    "multiple_choice": 0.475,
+    "content_review": 1.0,
+    "recommendation_ranking": 0.7
   }
 }

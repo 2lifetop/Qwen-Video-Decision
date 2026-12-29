@@ -11,7 +11,7 @@ video:
   codec: mp4v
 
 # Samples to generate per task (4 tasks -> 4x per_task samples)
-per_task: 100
+per_task: 300
 
 # Output locations (relative to project root)
 paths:

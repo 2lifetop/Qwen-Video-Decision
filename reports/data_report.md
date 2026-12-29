@@ -1,57 +1,57 @@
 # Synthetic Video-Decision Data Report
 
-- Total samples: 400
+- Total samples: 1200
 - Validation errors: 0
-- Unique videos: 400
+- Unique videos: 1200
 
 ## Samples per task
 
 | task | total | train | val | test |
 |---|---|---|---|---|
-| structured_decision | 100 | 80 | 10 | 10 |
-| multiple_choice | 100 | 80 | 10 | 10 |
-| content_review | 100 | 80 | 10 | 10 |
-| recommendation_ranking | 100 | 80 | 10 | 10 |
+| structured_decision | 300 | 240 | 30 | 30 |
+| multiple_choice | 300 | 240 | 30 | 30 |
+| content_review | 300 | 240 | 30 | 30 |
+| recommendation_ranking | 300 | 240 | 30 | 30 |
 
 ## Answer label distribution (top 10 per task)
 
 ### structured_decision
 
-- `blue/circle/center`: 5
-- `red/star/center`: 5
-- `red/triangle/center`: 4
-- `blue/square/left`: 4
-- `green/triangle/center`: 4
-- `yellow/circle/left`: 4
-- `red/triangle/right`: 4
-- `blue/circle/right`: 3
-- `green/star/center`: 3
-- `red/triangle/left`: 3
+- `blue/square/left`: 12
+- `red/circle/left`: 11
+- `red/triangle/right`: 11
+- `blue/star/right`: 9
+- `green/star/center`: 9
+- `yellow/circle/left`: 9
+- `blue/triangle/left`: 9
+- `red/square/right`: 9
+- `red/triangle/center`: 8
+- `yellow/star/right`: 8
 
 ### multiple_choice
 
-- `B`: 29
-- `C`: 28
-- `A`: 24
-- `D`: 19
+- `D`: 79
+- `A`: 75
+- `B`: 74
+- `C`: 72
 
 ### content_review
 
-- `approve/safe`: 33
-- `reject/violence`: 26
-- `reject/privacy`: 22
-- `reject/spam`: 19
+- `approve/safe`: 115
+- `reject/privacy`: 67
+- `reject/violence`: 60
+- `reject/spam`: 58
 
 ### recommendation_ranking
 
-- `B>D>C>A`: 10
-- `C>A>B>D`: 8
-- `A>C>D>B`: 7
-- `B>C>A>D`: 6
-- `B>A>C>D`: 6
-- `A>C>B>D`: 5
-- `C>B>A>D`: 5
-- `B>C>D>A`: 5
-- `C>D>B>A`: 5
-- `D>A>B>C`: 5
+- `D>B>A>C`: 22
+- `C>D>B>A`: 18
+- `D>C>B>A`: 16
+- `C>A>B>D`: 16
+- `B>A>C>D`: 16
+- `B>C>D>A`: 16
+- `D>A>B>C`: 16
+- `B>C>A>D`: 15
+- `A>C>D>B`: 15
+- `A>C>B>D`: 15
 
