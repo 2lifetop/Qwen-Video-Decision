@@ -12,6 +12,7 @@ positions in mRoPE -- reflect the real sampled fps instead of a fallback.
 
 from __future__ import annotations
 
+import math
 import os
 from typing import Any
 
@@ -72,3 +73,89 @@ MODEL_INPUT_KEYS = (
     "second_per_grid_ts",
     "mm_token_type_ids",
 )
+
+
+# ---------------------------------------------------------------------------
+# Long-context video budget planning (inference only; training is untouched)
+# ---------------------------------------------------------------------------
+# Qwen2.5-VL-3B: max_position_embeddings = 128000.
+DEFAULT_MAX_CONTEXT_TOKENS = 128000
+# Each video token comes from a 2x2 spatial merge and a temporal merge of
+# `temporal_patch_size` (2) frames: tokens ~= nframes * H * W / (14*14*8).
+IMAGE_FACTOR = 14
+MERGE_FACTOR = 8  # merge_size(2) * merge_size(2) * temporal_patch_size(2)
+# qwen_vl_utils enforces >= 100352 pixels per frame (128 tokens) by default;
+# a tiny per-frame floor lets long videos spread across more frames.
+MIN_FRAME_PIXELS = 3136  # 56 x 56
+# Reserved text tokens: system prompt + instruction + JSON answer.
+DEFAULT_TEXT_RESERVE = 2048
+
+
+def video_tokens_for(nframes: int, pixels_per_frame: int) -> int:
+    """Estimated visual tokens for a clip (matches Qwen2.5-VL patching)."""
+    return int(round(nframes * pixels_per_frame / (IMAGE_FACTOR * IMAGE_FACTOR * MERGE_FACTOR)))
+
+
+def plan_video_budget(
+    duration_s: float,
+    *,
+    fps: float,
+    max_context_tokens: int = DEFAULT_MAX_CONTEXT_TOKENS,
+    text_reserve: int = DEFAULT_TEXT_RESERVE,
+    max_pixels: int = 401408,
+    min_pixels: int = MIN_FRAME_PIXELS,
+    max_frames: int = 0,
+) -> dict[str, Any]:
+    """Pick frames / per-frame pixels that fit the context budget.
+
+    Strategy: keep the requested fps (frame count) and shrink per-frame
+    resolution down to ``min_pixels``; only if that is still too large, drop
+    frames (even count, >= 4).  Returns a plan dict with the effective
+    ``fps``/``max_frames`` and ``min_pixels``/``max_pixels`` to pass both to
+    the processor and to each video content item.
+    """
+    if duration_s <= 0:
+        raise ValueError("duration_s must be positive")
+    budget = max_context_tokens - text_reserve
+    if budget <= 0:
+        raise ValueError("text_reserve leaves no room for video tokens")
+
+    # qwen_vl_utils samples floor(duration*fps) frames (min 4, even).
+    wanted = max(4, int(math.floor(duration_s * fps)))
+    if max_frames and max_frames > 0:
+        wanted = min(wanted, max_frames)
+    wanted = max(2, wanted - (wanted % 2))
+
+    # Largest per-frame pixel budget that keeps all `wanted` frames in context.
+    pixels = min(max_pixels, int(budget * (IMAGE_FACTOR * IMAGE_FACTOR * MERGE_FACTOR) / wanted))
+    nframes = wanted
+    if pixels < min_pixels:
+        # Resolution floor reached: reduce frame count instead (never above
+        # the requested number of frames for the clip).
+        pixels = min_pixels
+        nframes = min(wanted, int(budget * (IMAGE_FACTOR * IMAGE_FACTOR * MERGE_FACTOR) // pixels))
+        nframes = max(0, nframes - (nframes % 2))
+        if nframes < 4:
+            raise ValueError(
+                f"cannot fit even 4 frames at {min_pixels} px/frame into "
+                f"{budget} video tokens; lower fps or raise max_context_tokens"
+            )
+
+    # smart_resize outputs H,W as multiples of 28, so round pixels to a
+    # multiple of 784 to keep the estimate honest.
+    pixels = max(min_pixels, (pixels // 784) * 784)
+    effective_fps = nframes / duration_s
+    video_tokens = video_tokens_for(nframes, pixels)
+    return {
+        "duration_s": round(duration_s, 3),
+        "requested_fps": fps,
+        "fps": round(effective_fps, 4),
+        "max_frames": nframes,
+        "min_pixels": min_pixels,
+        "max_pixels": pixels,
+        "max_context_tokens": max_context_tokens,
+        "text_reserve": text_reserve,
+        "estimated_video_tokens": video_tokens,
+        "estimated_total_tokens": video_tokens + text_reserve,
+        "fits": True,
+    }

@@ -1,0 +1,18 @@
+# Long-context inference settings (decoupled from training).
+# The model natively supports 128000 tokens; the planner fits a video into
+# this budget by shrinking per-frame pixels first, then frame count.
+#
+# NOTE: context limit != VRAM limit. On a 16 GB card, inference in bf16
+# comfortably handles roughly 3-4K tokens; >6K tokens OOMs. Use this profile
+# with a bigger GPU (or vLLM/quantised inference) to actually run long videos.
+
+max_context_tokens: 128000
+text_reserve: 2048
+# lowest per-frame pixel budget the planner may shrink to
+min_pixels: 3136
+# cap for per-frame pixels when the budget allows full resolution
+max_pixels: 401408
+# requested sampling fps (planner keeps it if the budget fits)
+fps: 1.0
+# generation
+max_new_tokens: 256

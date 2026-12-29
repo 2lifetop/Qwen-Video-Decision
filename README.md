@@ -65,6 +65,29 @@ $env:PYTHONPATH = "src"
 .venv\Scripts\python.exe -m unittest discover -s tests
 ```
 
+## 长视频 / 长上下文推理（与训练解耦）
+
+模型原生上下文上限是 **128000 token**（`max_position_embeddings`），训练仍按 16GB 显存配置
+（`max_video_frames: 16`、`fps: 2.0`），推理可单独放开：
+
+```powershell
+# 自动把 24 分钟视频装进 128K 上下文（先缩每帧像素，再降帧数）
+.venv\Scripts\python.exe -m qwen_video_decision.infer `
+  --video path\to\24min_anime.mp4 --instruction "总结这一集的主要剧情。" --fps 1.0
+
+# 只看预算方案，不加载模型
+.venv\Scripts\python.exe -m qwen_video_decision.infer `
+  --video reports\smoke\long_test_60s.mp4 --instruction test --duration 1440 --fps 1.0 --plan-only
+```
+
+规划结果（24 分钟 = 1440 秒）：1 fps → 1440 帧、每帧约 136416 像素（约 252×476）、估算总 token 127328；
+0.5 fps → 720 帧、每帧约 273616 像素；2 fps → 2880 帧、每帧约 68208 像素。规划器会保证总 token 不超过
+`--max-context-tokens`（默认 128000）。
+
+> 重要：**上下文上限 ≠ 显存上限**。16GB 卡在 bf16 推理下约 3–4K token 就接近上限，7K token 会 OOM。
+> 要真正跑 128K 长视频，需要更大显存（或 vLLM / 量化推理）。OOM 时 `infer.py` 会给出明确提示。
+> 训练配置 `configs/train.yaml` 未做任何改动。
+
 > 兼容性说明：本机环境为 torch 2.11.0+cu128 / torchvision 0.26 / transformers 5.27。
 > torchvision 0.26 移除了 `io.read_video`，项目通过 `eva-decord` + `FORCE_QWENVL_VIDEO_READER=decord`
 > 由 `qwen_vl_utils` 解码视频（代码中已默认设置）；视频以解码后的帧张量 + `do_sample_frames=False`
