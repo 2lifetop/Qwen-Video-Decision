@@ -128,6 +128,11 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 
 ## 7. 常见问题与调参
 
+- **`[Errno 2] No such file or directory: '/content/Qwen4-Video-Decision'` / `fatal: not a git repository`**：
+  仓库名是 `Qwen-Video-Decision`，直接 `git clone` 默认会建 `/content/Qwen-Video-Decision`，和 Notebook
+  使用的 `/content/Qwen4-Video-Decision` 不一致。新版克隆格已显式指定目录；如果你用的是旧版 Notebook，
+  把克隆格改成 `git clone https://github.com/2lifetop/Qwen-Video-Decision.git /content/Qwen4-Video-Decision`
+  即可（注意不要再用 `rm -rf` 删整个仓库目录，以免误删本地 `outputs/`）。
 - **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
 - **速度慢/显存利用率低**：`dataloader_num_workers` 可提到 4；确认 GPU 是 A100 而非 T4（Colab 免费版可能给 T4，
