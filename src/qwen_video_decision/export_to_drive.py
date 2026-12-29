@@ -44,6 +44,15 @@ def export_to_drive(
     if not run_path.is_absolute():
         run_path = root_path / run_path
     drive = Path(drive_dir)
+    # Guard: on Colab, if Drive mount failed, don't silently write to ephemeral
+    # local disk under /content/drive and pretend it was saved to Drive.
+    raw_drive = str(drive_dir)
+    is_colab_drive = raw_drive.startswith("/content/drive") or raw_drive.startswith("\\content\\drive")
+    if is_colab_drive and not Path("/content/drive/MyDrive").is_dir():
+        raise RuntimeError(
+            "Google Drive is not mounted (/content/drive/MyDrive missing). "
+            "Re-run drive.mount('/content/drive') first, or pass --drive-dir to a mounted path."
+        )
     drive.mkdir(parents=True, exist_ok=True)
     results = drive / "results"
     results.mkdir(parents=True, exist_ok=True)

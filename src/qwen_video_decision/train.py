@@ -33,6 +33,25 @@ from peft import LoraConfig, PeftModel, get_peft_model
 from .vlm import MODEL_INPUT_KEYS, encode_conversation
 
 
+def _resolve_drive_root(candidate: str | None) -> str | None:
+    """Validate a Drive sync directory; disable syncing if Colab Drive is not mounted."""
+    if not candidate:
+        return None
+    raw = str(candidate)
+    candidate = str(Path(raw).expanduser())
+    # On Colab, never silently create /content/drive/MyDrive if the mount failed:
+    # that would write to ephemeral local disk and look like Drive.
+    is_colab_drive = raw.startswith("/content/drive") or raw.startswith("\\content\\drive")
+    if is_colab_drive and not Path("/content/drive/MyDrive").is_dir():
+        print(
+            "[warn] Google Drive is not mounted (/content/drive/MyDrive missing); "
+            "Drive sync is disabled for this run. Training continues and saves "
+            "locally to outputs/; re-run drive.mount() and use export_to_drive later."
+        )
+        return None
+    return candidate
+
+
 def _sync_to_drive(path: Path, drive_root: str | None, keep_checkpoints: int = 2) -> None:
     """Best-effort copy of a checkpoint/log to a Google Drive mount (Colab).
 
@@ -270,8 +289,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     drive_root = tr.get("drive_sync_dir")
     if not drive_root:
         drive_root = os.environ.get("QVD_DRIVE_SYNC_DIR") or None
-    if drive_root:
-        drive_root = str(Path(drive_root).expanduser())
+    drive_root = _resolve_drive_root(drive_root)
     if resume and _latest_checkpoint(out_dir) is None and drive_root:
         _restore_checkpoints_from_drive(out_dir, drive_root)
     resume_ckpt = _latest_checkpoint(out_dir) if resume else None
