@@ -143,6 +143,13 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 
 ## 6. 操作步骤（Notebook：`scripts/colab_train.ipynb`）
 
+> **重要：不要每次更新都重新上传 Notebook。** Colab 的「上传」是打开一份新副本、新开会话，
+> 不是覆盖当前会话。代码更新后，在当前会话运行「一键同步」格（`git pull`）即可，Notebook 不用换。
+> 只有第一次使用，或本 Notebook 的单元格结构/说明有变化时，才重新上传一次。
+> 已经上传过的 Notebook 也可在 Colab 里 `File → Save a copy in Drive` 保存一份到 Drive，
+> 以后从 Drive 打开（双击）继续用同一个文件；断线后重新打开并连接运行时，代码/数据/训练进度
+> 都会由「一键同步」和 `--resume` 自动恢复。
+
 1. 上传 notebook 到 Colab，运行时选 **L4** 或 **A100 40GB**。
 2. 第 1 格：检查 GPU、挂载 Drive（带 3 次重试；失败会提示，训练仍可继续）。
 3. 第 3 格（**一键同步**）：首次自动克隆仓库，之后每次运行都会拉取最新代码、按需更新依赖、恢复/重建数据。
@@ -153,6 +160,12 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 
 ## 7. 常见问题与调参
 
+- **每次上传 Notebook 都会新开会话，怎么更新？**
+  Colab 没有「覆盖当前会话」的上传：上传 = 新文件 + 新运行时。正确做法是**只上传一次**，
+  之后代码变更都在当前会话运行「一键同步」格（`python -u -m qwen_video_decision.colab_sync`，
+  内部 `git pull` 仓库代码）。如果想保留 Notebook 本身，在 Colab 用
+  `File → Save a copy in Drive` 存到 Drive，下次从 Drive 打开；旧会话的本地 `outputs/` 会丢，
+  但 checkpoint 和 `state.json` 都在 Drive 上，`--resume` 会自动恢复，训练不丢进度。
 - **`[Errno 2] No such file or directory: '/content/Qwen4-Video-Decision'` / `fatal: not a git repository`**：
   仓库名是 `Qwen-Video-Decision`，直接 `git clone` 默认会建 `/content/Qwen-Video-Decision`，和 Notebook
   使用的 `/content/Qwen4-Video-Decision` 不一致。新版克隆格已显式指定目录；如果你用的是旧版 Notebook，
