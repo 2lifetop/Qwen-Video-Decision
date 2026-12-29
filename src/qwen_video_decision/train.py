@@ -306,7 +306,55 @@ def _fmt_minutes(seconds: float | None) -> str:
     seconds = max(0.0, float(seconds))
     if seconds < 60:
         return f"{seconds:.0f} 秒"
+    if seconds >= 3600:
+        return f"{seconds / 3600:.1f} 小时"
     return f"{seconds / 60:.1f} 分钟"
+
+
+def _heartbeat_schedule(env: dict[str, str] | None = None) -> tuple[float, float] | None:
+    """Return ``(first_delay, interval)`` seconds for heartbeat output.
+
+    The first heartbeat fires after ``QVD_HEARTBEAT_FIRST_SECONDS`` (default 60s)
+    so the user does not wait 5 minutes for the first sign of life; later ones
+    every ``QVD_HEARTBEAT_SECONDS`` (default 300s). Set ``QVD_HEARTBEAT_SECONDS=0``
+    to disable heartbeats entirely. If only a small interval is configured (e.g.
+    tests or a user wanting frequent updates), the first delay follows it.
+    """
+    source = os.environ if env is None else env
+    every = float(source.get("QVD_HEARTBEAT_SECONDS", "300"))
+    if every <= 0:
+        return None
+    raw_first = source.get("QVD_HEARTBEAT_FIRST_SECONDS")
+    first = float(raw_first) if raw_first not in (None, "") else min(60.0, every)
+    if first <= 0:
+        first = every
+    return min(first, every), every
+
+
+def _estimate_eta(
+    *,
+    elapsed: float,
+    step: int,
+    total_steps: int,
+    micro: int,
+    micro_total: int,
+    micro_times: list[float],
+) -> tuple[float | None, str]:
+    """Estimate remaining training seconds and the basis used.
+
+    Prefers the average of the last few microbatch durations times the number
+    of remaining microbatches (accurate even at step 0, right after the first
+    microbatch, and unaffected by model loading or checkpoint saves). Falls back
+    to elapsed/step when no microbatch timing exists yet.
+    """
+    recent = micro_times[-10:]
+    if recent and micro_total > 0:
+        avg_micro = sum(recent) / len(recent)
+        remaining_micro = max(0, micro_total - micro)
+        return remaining_micro * avg_micro, "micro"
+    if step > 0 and elapsed > 0 and total_steps > 0:
+        return max(0.0, elapsed / step * (total_steps - step)), "step"
+    return None, "none"
 
 
 @torch.no_grad()
@@ -356,16 +404,18 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
 
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
     print("[setup] 正在加载处理器与模型（首次运行需从 HuggingFace 下载约 6GB，可能几分钟）...", flush=True)
-    # Heartbeat during model loading/download: print a line every hb_interval
-    # seconds so a long download never looks like a hung cell.
-    setup_interval = float(os.environ.get("QVD_HEARTBEAT_SECONDS", "300"))
+    # Heartbeat during model loading/download: first line after ~60s, then every
+    # 5 minutes, so a long download never looks like a hung cell.
+    setup_schedule = _heartbeat_schedule()
     setup_started = time.time()
     setup_stop = threading.Event()
 
     def _setup_heartbeat() -> None:
+        assert setup_schedule is not None
+        first, every = setup_schedule
+        delay = first
         while not setup_stop.is_set():
-            time.sleep(min(5.0, max(1.0, setup_interval / 6.0)))
-            if setup_stop.is_set():
+            if setup_stop.wait(delay):
                 break
             elapsed = time.time() - setup_started
             print(
@@ -373,9 +423,10 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 f"输出目录 {out_dir} | 模型 {mcfg['base']}",
                 flush=True,
             )
+            delay = every
 
     setup_hb_thread = None
-    if setup_interval > 0:
+    if setup_schedule is not None:
         setup_hb_thread = threading.Thread(target=_setup_heartbeat, daemon=True, name="qvd-setup-heartbeat")
         setup_hb_thread.start()
     processor = AutoProcessor.from_pretrained(
@@ -466,6 +517,15 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         f"每 {tr.get('logging_steps', 5)} 步打印一次 loss，每 {tr.get('eval_steps', 40)} 步验证并保存",
         flush=True,
     )
+    _hb = _heartbeat_schedule()
+    if _hb is not None:
+        print(
+            f"[setup] 进度心跳：首次约 {_fmt_minutes(_hb[0])}后输出，之后每 {_fmt_minutes(_hb[1])}输出一行；"
+            f"预计剩余时间会随已完成的微批耗时自动更新",
+            flush=True,
+        )
+    else:
+        print("[setup] 进度心跳已关闭（QVD_HEARTBEAT_SECONDS=0）", flush=True)
     warmup_steps = int(total_steps * float(tr.get("warmup_ratio", 0.03)))
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad],
@@ -506,7 +566,9 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     t0 = time.time()
 
     # ---- live progress shared with the heartbeat thread ----
-    hb_interval = float(os.environ.get("QVD_HEARTBEAT_SECONDS", "300"))
+    hb_schedule = _heartbeat_schedule()
+    hb_first = hb_schedule[0] if hb_schedule else 0.0
+    hb_interval = hb_schedule[1] if hb_schedule else 0.0
     progress: dict[str, Any] = {
         "phase": "准备",
         "epoch": 0,
@@ -558,9 +620,17 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     def _write_state(status: str, epoch_idx: int, loss: float | None) -> None:
         elapsed = time.time() - t0
         gpu = _gpu_snapshot()
-        eta_s = None
-        if status == "running" and step > 0 and elapsed > 0:
-            eta_s = max(0.0, elapsed / step * (total_steps - step))
+        eta_s, eta_basis = _estimate_eta(
+            elapsed=elapsed,
+            step=step,
+            total_steps=total_steps,
+            micro=micro,
+            micro_total=progress["micro_total"],
+            micro_times=progress["micro_times"],
+        )
+        if status != "running":
+            eta_s = 0.0
+            eta_basis = "done"
         state = {
             "status": status,
             "phase": progress["phase"],
@@ -578,6 +648,10 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             "val_loss": round(best_val, 4) if best_val != float("inf") else None,
             "elapsed_s": round(elapsed, 1),
             "eta_s": round(eta_s, 1) if eta_s is not None else None,
+            "eta_basis": eta_basis,
+            "eta_at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + eta_s)) if eta_s is not None and status == "running" else None,
+            "heartbeat_first_s": hb_first,
+            "heartbeat_interval_s": hb_interval,
             "gpu_used_gb": gpu["gpu_used_gb"],
             "gpu_total_gb": gpu["gpu_total_gb"],
             "gpu_util_pct": gpu["gpu_util_pct"],
@@ -612,20 +686,21 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             fh.write(json.dumps(rec) + "\n")
 
     def _heartbeat_loop() -> None:
-        """Print a rolling progress line every ``hb_interval`` seconds.
+        """Print a rolling progress line: first after ~1 min, then every 5 min.
 
         Runs even while a single forward/backward pass is still in flight, so a
         long first microbatch never looks like a hung cell.
         """
-        last_print = time.time()
+        delay = hb_first
         while not progress.get("stop"):
-            time.sleep(min(5.0, max(1.0, hb_interval / 6.0)))
+            time.sleep(min(5.0, max(0.2, delay / 6.0)))
             if progress.get("stop"):
                 break
             now = time.time()
-            if now - last_print < hb_interval:
+            if now - progress.get("_hb_last", 0.0) < delay:
                 continue
-            last_print = now
+            progress["_hb_last"] = now
+            delay = hb_interval
             elapsed = now - t0
             gpu = _gpu_snapshot()
             if gpu["gpu_used_gb"] is not None:
@@ -639,16 +714,26 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 cur_loss = accum_loss / pending
             else:
                 cur_loss = progress["last_loss"]
-            eta_s = (elapsed / step * (total_steps - step)) if step > 0 and elapsed > 0 else None
+            eta_s, eta_basis = _estimate_eta(
+                elapsed=elapsed,
+                step=step,
+                total_steps=total_steps,
+                micro=progress["micro"],
+                micro_total=progress["micro_total"],
+                micro_times=progress["micro_times"],
+            )
             times = progress["micro_times"][-10:]
             avg_micro = sum(times) / len(times) if times else None
             loss_txt = f"{cur_loss:.4f}" if cur_loss is not None else "等待首个微批"
             micro_txt = f"{avg_micro:.1f}s" if avg_micro is not None else "?"
+            eta_txt = _fmt_minutes(eta_s)
+            if eta_s is not None and eta_basis == "micro":
+                eta_txt += f"（{time.strftime('%H:%M', time.localtime(now + eta_s))} 左右）"
             line = (
                 f"[心跳 {time.strftime('%H:%M:%S')}] 阶段={progress['phase']} | "
                 f"epoch {progress['epoch']}/{epochs} | 优化步 {step}/{total_steps} ({pct:.1f}%) | "
                 f"微批 {progress['micro']}/{progress['micro_total']} (累积 {pending}/{grad_accum}) | "
-                f"loss={loss_txt} | 已用 {_fmt_minutes(elapsed)} | 预计剩余 {_fmt_minutes(eta_s)} | "
+                f"loss={loss_txt} | 已用 {_fmt_minutes(elapsed)} | 预计剩余 {eta_txt} | "
                 f"最近微批 {micro_txt} | {gpu_txt}"
             )
             print(line, flush=True)
@@ -668,6 +753,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                         "loss": round(cur_loss, 4) if cur_loss is not None else None,
                         "elapsed_s": round(elapsed, 1),
                         "eta_s": round(eta_s, 1) if eta_s is not None else None,
+                        "eta_basis": eta_basis,
                         **gpu,
                     }) + "\n")
             except OSError:
@@ -675,7 +761,8 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             _write_state("running", max(0, progress["epoch"] - 1), cur_loss)
 
     hb_thread: threading.Thread | None = None
-    if hb_interval > 0:
+    progress["_hb_last"] = time.time()
+    if hb_schedule is not None:
         hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True, name="qvd-heartbeat")
         hb_thread.start()
 
@@ -698,7 +785,17 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         step += 1
         elapsed = time.time() - t0
         step_loss = accum_loss / pending
-        eta_s = (elapsed / step * (total_steps - step)) if step > 0 and elapsed > 0 else None
+        eta_s, eta_basis = _estimate_eta(
+            elapsed=elapsed,
+            step=step,
+            total_steps=total_steps,
+            micro=micro,
+            micro_total=progress["micro_total"],
+            micro_times=progress["micro_times"],
+        )
+        eta_txt = _fmt_minutes(eta_s)
+        if eta_s is not None:
+            eta_txt += f"（约 {time.strftime('%H:%M', time.localtime(time.time() + eta_s))} 完成）"
         gpu = _gpu_snapshot()
         gpu_txt = (
             f" | GPU {gpu['gpu_used_gb']}/{gpu['gpu_total_gb']}GB"
@@ -708,7 +805,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             f"[step {step}/{total_steps} {100.0 * step / total_steps:.1f}%] "
             f"epoch {epoch_idx + 1}/{epochs} | loss {step_loss:.4f} | "
             f"lr {optimizer.param_groups[0]['lr']:.2e} | 已用 {_fmt_minutes(elapsed)} | "
-            f"预计剩余 {_fmt_minutes(eta_s)}{gpu_txt}",
+            f"预计剩余 {eta_txt}{gpu_txt}",
             flush=True,
         )
         if step % int(tr.get("logging_steps", 5)) == 0:

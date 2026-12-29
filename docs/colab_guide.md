@@ -134,7 +134,7 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 | 验证/保存更频繁 | `eval_steps: 10`（同时 `save_total_limit` 别太大，Drive 占用会涨） |
 | 换新实验、不覆盖旧结果 | `output_dir: outputs/qwen2.5-vl-3b-lora-v3`（评测、导出、下载、Drive 目录会自动跟随） |
 | 从零重训（不用续训） | 换新 `output_dir`（推荐）；或 `resume: False`（会覆盖同名目录） |
-| 调整心跳汇报间隔 | `heartbeat_seconds: 300`（默认每 5 分钟一行滚动汇总；改小如 60 更频繁，0=关闭） |
+| 调整心跳汇报间隔 | `heartbeat_first_seconds: 60`（首次心跳延迟，默认 60 秒就先报一次）、`heartbeat_seconds: 300`（之后每 5 分钟一次；改小如 60 更频繁，0=关闭） |
 | 不把 checkpoint 存 Drive | 把 `train_colab.yaml` 的 `drive_sync_dir` 改成 `null` 或删掉该行 |
 
 **续训注意**：已有 checkpoint 时继续训练，不要改 `per_device_train_batch_size`、
@@ -176,17 +176,24 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
   `datasets>=5.2` 修复；重新执行克隆格（会 `git pull` 最新代码）后再跑装包格即可。
   也可以手动运行：`pip install -U "datasets>=5.2" "huggingface-hub>=2.4,<3"`。
 - **训练看起来“没进度”/ 需要实时监控**：训练脚本现在有**后台心跳线程**，即使单个微批很慢或卡住，
-  也会每 `heartbeat_seconds`（默认 **300 秒 = 5 分钟**）打印一行滚动汇总，形如：
+  也会滚动打印进度汇总。**节奏：首次约 60 秒后先报一次（避免开头白等），之后每 300 秒 = 5 分钟一次**；
+  模型加载/下载阶段同样按这个节奏报“阶段=加载模型/下载权重”。形如：
   ```
-  [心跳 18:43:42] 阶段=训练（微批前向/反向） | epoch 1/3 | 优化步 3/255 (1.2%) | 微批 21/1360 (累积 5/8) | loss=0.6123 | 已用 6.2 分钟 | 预计剩余 48.5 分钟 | 最近微批 42.1s | GPU 20.8/22.5GB 利用率 97%
+  [心跳 18:43:42] 阶段=训练（微批前向/反向） | epoch 1/3 | 优化步 3/255 (1.2%) | 微批 21/1360 (累积 5/8) | loss=0.6123 | 已用 6.2 分钟 | 预计剩余 48.5 分钟（19:32 左右） | 最近微批 42.1s | GPU 20.8/22.5GB 利用率 97%
   ```
+  - **预计剩余时间 / 预计完成时刻**：基于最近 10 个微批的平均耗时 × 剩余微批数自动滚动更新，
+    在**第一个优化步完成之前**（刚跑完第一个微批）就能给出预估，不再等到有 step 才显示 `?`；
+    还没有任何微批数据时显示 `?`，一旦有微批耗时立即生效。每个优化步的 `[step ...]` 行也会带
+    `预计剩余 x 分钟（约 HH:MM 完成）`。写入 `state.json` 的字段为 `eta_s`、`eta_basis`
+    （`micro` = 按微批耗时估算、`step` = 按步速估算、`done` = 已结束）和 `eta_at`（预计完成时刻）。
+  - 心跳节奏可用快捷设置调整：`heartbeat_first_seconds`（默认 60）和 `heartbeat_seconds`（默认 300），
+    分别写入环境变量 `QVD_HEARTBEAT_FIRST_SECONDS` / `QVD_HEARTBEAT_SECONDS`；`heartbeat_seconds: 0` 关闭心跳。
   - 阶段会显示：`加载模型/下载权重`、`训练（微批前向/反向）`、`训练（优化步）`、`验证中`、`保存 checkpoint`、`导出 final`
   - 另外每个**微批**打印 `[train] ... 累积 k/8 | loss ... | 本微批耗时`，每个**优化步**打印
     `[step n/255 1.2%] loss ... | lr ... | 已用 | 预计剩余 | GPU`，验证/保存时打印 `[save] ...`
   - 心跳同时写入 `outputs/<运行名>/train_log.jsonl`（`"heartbeat": true`）和 `state.json`（含
-    `phase / micro / micro_total / pending / eta_s / gpu_used_gb / gpu_util_pct / updated_at`），
+    `phase / micro / micro_total / pending / eta_s / eta_basis / eta_at / heartbeat_first_s / heartbeat_interval_s / gpu_used_gb / gpu_util_pct / updated_at`），
     也会同步到 Google Drive，可在 Colab 外查看
-  - 心跳间隔可用快捷设置里的 `heartbeat_seconds` 调整（写入环境变量 `QVD_HEARTBEAT_SECONDS`）
   - **Colab 里子进程输出默认不会实时出现在单元格**（`python -u` / `flush=True` 也没用，因为
     `subprocess.run` 不会把子进程 stdout 实时转发到单元格）。新版 Notebook 的同步/训练/评测/导出格
     统一调用 `qwen_video_decision.console.run_stream()`（`subprocess.Popen` 逐行读取 +
