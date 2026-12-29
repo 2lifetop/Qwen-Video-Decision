@@ -1,0 +1,1193 @@
+{
+  "mode": "model",
+  "split": "data/eval_set/eval.jsonl",
+  "model": "Qwen/Qwen2.5-VL-3B-Instruct",
+  "adapter": "D:\\code\\Qwen4-Video-Decision\\outputs\\qwen2.5-vl-3b-lora\\final",
+  "predictions_file": "reports/predictions_lora.jsonl",
+  "num_samples": 160,
+  "overall": {
+    "n": 160,
+    "n_parsed": 160,
+    "schema_valid": 160,
+    "schema_valid_rate": 1.0,
+    "parse_errors": 0,
+    "missing_predictions": 0,
+    "unsupported_tasks": 0,
+    "invalid_prediction_lines": 0,
+    "unused_predictions": 0,
+    "parse_error_rate": 0.0,
+    "accuracy": 0.78125,
+    "accuracy_parsed": 0.78125,
+    "macro_accuracy": 0.78125
+  },
+  "per_task": {
+    "structured_decision": {
+      "n": 40,
+      "n_parsed": 40,
+      "parse_errors": 0,
+      "accuracy": 0.95,
+      "accuracy_parsed": 0.95,
+      "schema_valid_rate": 1.0,
+      "target_exact_accuracy": 0.95,
+      "color_accuracy": 1.0,
+      "shape_accuracy": 1.0,
+      "position_accuracy": 0.95
+    },
+    "multiple_choice": {
+      "n": 40,
+      "n_parsed": 40,
+      "parse_errors": 0,
+      "accuracy": 0.475,
+      "accuracy_parsed": 0.475,
+      "schema_valid_rate": 1.0
+    },
+    "content_review": {
+      "n": 40,
+      "n_parsed": 40,
+      "parse_errors": 0,
+      "accuracy": 1.0,
+      "accuracy_parsed": 1.0,
+      "schema_valid_rate": 1.0,
+      "verdict_accuracy": 1.0,
+      "category_accuracy": 1.0,
+      "joint_accuracy": 1.0
+    },
+    "recommendation_ranking": {
+      "n": 40,
+      "n_parsed": 40,
+      "parse_errors": 0,
+      "accuracy": 0.7,
+      "accuracy_parsed": 0.7,
+      "schema_valid_rate": 1.0,
+      "exact_match": 0.7,
+      "top1_accuracy": 0.975,
+      "ndcg@3": 0.979490709225342,
+      "ndcg@4": 0.9939285585909545,
+      "kendall_tau": 0.8833333333333335
+    }
+  },
+  "details": [
+    {
+      "id": "eval_content_review_0000",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0001",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0002",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0003",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0004",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0005",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0006",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0007",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0008",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0009",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0010",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0011",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0012",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0013",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0014",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0015",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0016",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0017",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0018",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0019",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0020",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0021",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0022",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0023",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0024",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0025",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0026",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0027",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0028",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0029",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0030",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0031",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0032",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0033",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0034",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0035",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0036",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0037",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0038",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_content_review_0039",
+      "task": "content_review",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0000",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0001",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0002",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0003",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0004",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0005",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0006",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0007",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0008",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0009",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0010",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0011",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0012",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0013",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0014",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0015",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0016",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0017",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0018",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0019",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0020",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0021",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0022",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0023",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0024",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0025",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0026",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0027",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0028",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0029",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0030",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0031",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0032",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0033",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0034",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0035",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0036",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0037",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0038",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_multiple_choice_0039",
+      "task": "multiple_choice",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0000",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0001",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0002",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0003",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0004",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0005",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0006",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0007",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0008",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0009",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0010",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0011",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0012",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0013",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0014",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0015",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0016",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0017",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0018",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0019",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0020",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0021",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0022",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0023",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0024",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0025",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0026",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0027",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0028",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0029",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0030",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0031",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0032",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0033",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0034",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0035",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0036",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0037",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0038",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_recommendation_ranking_0039",
+      "task": "recommendation_ranking",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0000",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0001",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0002",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0003",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0004",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0005",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0006",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0007",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0008",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0009",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0010",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0011",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0012",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0013",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0014",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0015",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0016",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": false,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0017",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0018",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0019",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0020",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0021",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0022",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0023",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0024",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0025",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0026",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0027",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0028",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0029",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0030",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0031",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0032",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0033",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0034",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0035",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0036",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0037",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0038",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    },
+    {
+      "id": "eval_structured_decision_0039",
+      "task": "structured_decision",
+      "status": "ok",
+      "correct": true,
+      "parse_error": null
+    }
+  ],
+  "errors": [],
+  "ndcg_definition": "Graded relevance by gold position: gold item at rank j has rel=len(gold)-j+1; DCG@k=sum rel(pred_i)/log2(i+1); IDCG@k is DCG of the gold ranking. Duplicate/unknown predicted ids contribute 0. Parse errors score 0. kendall_tau is tau-b over items present in both rankings."
+}

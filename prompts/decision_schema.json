@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VideoDecisionAnswer",
+  "type": "object",
+  "required": ["task", "confidence", "reason"],
+  "properties": {
+    "task": {
+      "type": "string",
+      "enum": ["structured_decision", "multiple_choice", "content_review", "recommendation_ranking"]
+    },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "reason": { "type": "string", "pattern": "\\S" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "task": { "const": "structured_decision" } } },
+      "then": {
+        "required": ["decision", "target"],
+        "properties": {
+          "decision": { "const": "select" },
+          "target": {
+            "type": "object",
+            "required": ["color", "shape", "position"],
+            "properties": {
+              "color": { "enum": ["red", "green", "blue", "yellow"] },
+              "shape": { "enum": ["circle", "square", "triangle", "star"] },
+              "position": { "enum": ["left", "center", "right"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "task": { "const": "multiple_choice" } } },
+      "then": {
+        "required": ["answer"],
+        "properties": { "answer": { "enum": ["A", "B", "C", "D"] } }
+      }
+    },
+    {
+      "if": { "properties": { "task": { "const": "content_review" } } },
+      "then": {
+        "required": ["verdict", "category"],
+        "properties": {
+          "verdict": { "enum": ["approve", "reject"] },
+          "category": { "enum": ["safe", "violence", "spam", "privacy"] }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "verdict": { "const": "approve" } } },
+            "then": { "properties": { "category": { "const": "safe" } } }
+          },
+          {
+            "if": { "properties": { "verdict": { "const": "reject" } } },
+            "then": { "properties": { "category": { "enum": ["violence", "spam", "privacy"] } } }
+          }
+        ]
+      }
+    },
+    {
+      "if": { "properties": { "task": { "const": "recommendation_ranking" } } },
+      "then": {
+        "required": ["ranking"],
+        "properties": {
+          "ranking": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 4,
+            "items": { "enum": ["A", "B", "C", "D"] },
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  ]
+}

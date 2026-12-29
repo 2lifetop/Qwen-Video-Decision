@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Data & artifacts (regenerate with scripts, do not commit)
+data/videos/
+data/generated/
+data/splits/
+data/eval_videos/
+data/eval_set/
+outputs/
+checkpoints/
+wandb/
+*.mp4
+*.safetensors
+*.bin
+
+# Large / environment-specific logs (keep reports/eval_*.json and previews)
+reports/smoke/
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

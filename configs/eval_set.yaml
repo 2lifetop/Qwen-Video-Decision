@@ -1,0 +1,30 @@
+# Held-out evaluation (scoring) set configuration
+# Uses a DIFFERENT seed from configs/data.yaml (seed 42) and never touches
+# train/val/test splits, so it is an independent measure of generalisation.
+
+seed: 777
+# Prefix keeps eval ids distinct from training ids (structured_decision_0000 etc.)
+id_prefix: eval_
+
+video:
+  width: 224
+  height: 224
+  fps: 4
+  min_frames: 12
+  max_frames: 16
+  codec: mp4v
+
+# Samples per task (4 tasks -> 4x per_task = 160 samples by default)
+per_task: 40
+
+paths:
+  videos: data/eval_videos
+  generated: data/eval_set
+  splits: data/eval_set
+  reports: reports
+
+tasks:
+  - structured_decision
+  - multiple_choice
+  - content_review
+  - recommendation_ranking

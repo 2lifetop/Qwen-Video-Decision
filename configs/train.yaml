@@ -1,0 +1,48 @@
+# LoRA SFT configuration for Qwen2.5-VL-3B on video-decision data
+model:
+  base: Qwen/Qwen2.5-VL-3B-Instruct
+  # Load the vision tower and LLM in bf16; LoRA adapters on language layers only
+  dtype: bfloat16
+  attn_implementation: sdpa
+  gradient_checkpointing: true
+  # Limit video resolution to fit 16 GB VRAM
+  # qwen_vl_utils needs min_pixels >= 100352 (128 tokens) per video frame
+  min_pixels: 200704       # 256 * 28 * 28
+  max_pixels: 401408       # 512 * 28 * 28
+  # 2 fps over 3-4 s clips yields 6-8 frames, enough to cover all 4 MC items
+  fps: 2.0
+  max_video_frames: 16
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+train:
+  output_dir: outputs/qwen2.5-vl-3b-lora
+  num_train_epochs: 1
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 1.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  logging_steps: 5
+  eval_strategy: steps
+  eval_steps: 40
+  save_steps: 40
+  save_total_limit: 3
+  bf16: true
+  report_to: none
+  dataloader_num_workers: 0
+  seed: 42
