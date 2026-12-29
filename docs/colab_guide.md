@@ -144,6 +144,12 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
   Colab 预装 datasets 与 transformers 5.x 的 hub 版本要求冲突。新版 `scripts/setup_colab.sh` 已加入
   `datasets>=5.2` 修复；重新执行克隆格（会 `git pull` 最新代码）后再跑装包格即可。
   也可以手动运行：`pip install -U "datasets>=5.2" "huggingface-hub>=2.4,<3"`。
+- **训练格只显示 `$ python -m qwen_video_decision.train ...`、看起来“没进度”**：
+  首次运行要下载约 6GB 模型并加载到 GPU（显存涨到 20GB 左右属正常），之后每个微批都会打印一行
+  `[train] epoch ... | 累积 k/8 | loss ... | 本微批耗时 | 已优化 n/总步数`；每 5 个优化步打印一次
+  loss/lr 并写入 `state.json`，每 25 步验证并保存 checkpoint。训练格现在用 `python -u` 无缓冲输出，
+  旧版 Notebook 可在训练命令前加 `-u` 或运行 `sys.executable, "-u", "-m", ...`。
+  进度也会写入 `outputs/<运行名>/train_log.jsonl` 与 Google Drive 的 `state.json`，可随时查看。
 - **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
 - **速度慢/显存利用率低**：`dataloader_num_workers` 可提到 4；确认 GPU 是 A100 而非 T4（Colab 免费版可能给 T4，

@@ -155,19 +155,19 @@ def _restore_checkpoints_from_drive(out_dir: Path, drive_root: str | None, keep:
         dst = out_dir / src.name
         if not dst.exists():
             shutil.copytree(src, dst)
-            print(f"[drive] restored checkpoint from Drive: {src.name}")
+            print(f"[drive] restored checkpoint from Drive: {src.name}", flush=True)
     # Also restore the latest train_log / state for continuity, and best/final
     # adapters so evaluation/export works even if training already finished.
     for name in ("train_log.jsonl", "state.json"):
         src = drive / name
         if src.exists() and not (out_dir / name).exists():
             shutil.copy2(src, out_dir / name)
-            print(f"[drive] restored {name} from Drive")
+            print(f"[drive] restored {name} from Drive", flush=True)
     for name in ("best", "final"):
         src = drive / name
         if src.is_dir() and not (out_dir / name).exists():
             shutil.copytree(src, out_dir / name)
-            print(f"[drive] restored {name} from Drive")
+            print(f"[drive] restored {name} from Drive", flush=True)
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -286,11 +286,15 @@ def move_to_device(batch, device):
 def evaluate(model, loader, device):
     model.eval()
     total_loss, n = 0.0, 0
-    for batch in loader:
+    total = len(loader)
+    print(f"[eval] 开始验证：{total} 个 batch", flush=True)
+    for i, batch in enumerate(loader, 1):
         batch = move_to_device(batch, device)
         outputs = model(**batch)
         total_loss += float(outputs.loss.detach().cpu())
         n += 1
+        if i % 10 == 0 or i == total:
+            print(f"[eval] {i}/{total} batch，累计平均 loss {total_loss / n:.4f}", flush=True)
     model.train()
     return total_loss / max(1, n)
 
@@ -301,9 +305,10 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     dcfg = yaml.safe_load(Path(data_config).read_text(encoding="utf-8"))
     mcfg, lcfg, tr = tcfg["model"], tcfg["lora"], tcfg["train"]
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"device={device} gpu={torch.cuda.get_device_name(0) if device == 'cuda' else 'cpu'}")
+    print(f"device={device} gpu={torch.cuda.get_device_name(0) if device == 'cuda' else 'cpu'}", flush=True)
 
     out_dir = root_path / tr["output_dir"]
+    print(f"[setup] 输出目录: {out_dir}", flush=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     best_dir = out_dir / "best"
     state_path = out_dir / "state.json"
@@ -314,13 +319,16 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     # Namespace each run by its output_dir name so changing output_dir starts a
     # fresh run instead of restoring another run's checkpoints from Drive.
     drive_root = _drive_run_root(drive_root, out_dir)
+    if drive_root:
+        print(f"[setup] Drive 同步目录: {drive_root}", flush=True)
     if resume and _latest_checkpoint(out_dir) is None and drive_root:
         _restore_checkpoints_from_drive(out_dir, drive_root)
     resume_ckpt = _latest_checkpoint(out_dir) if resume else None
     if resume and resume_ckpt is None:
-        print("[resume] no checkpoint-* found, starting from scratch")
+        print("[resume] no checkpoint-* found, starting from scratch", flush=True)
 
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
+    print("[setup] 正在加载处理器与模型（首次运行需从 HuggingFace 下载约 6GB，可能几分钟）...", flush=True)
     processor = AutoProcessor.from_pretrained(
         mcfg["base"], min_pixels=int(mcfg["min_pixels"]), max_pixels=int(mcfg["max_pixels"])
     )
@@ -360,16 +368,18 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     if resume_ckpt is not None:
         # Load the saved adapter weights on top of the freshly built model.
         model = PeftModel.from_pretrained(model, str(resume_ckpt), is_trainable=True)
-        print(f"[resume] loaded adapter from {resume_ckpt}")
+        print(f"[resume] loaded adapter from {resume_ckpt}", flush=True)
     else:
         model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
     model.to(device)
+    print(f"[setup] 模型已加载到 {device}，正在构建数据集...", flush=True)
 
     system_prompt = (root_path / "prompts" / "decision_system.txt").read_text(encoding="utf-8").strip()
     split_dir = root_path / dcfg["paths"]["splits"]
     train_rows = load_jsonl(split_dir / "train.jsonl")
     val_rows = load_jsonl(split_dir / "val.jsonl")
+    print(f"[setup] 训练样本 {len(train_rows)} 条 / 验证样本 {len(val_rows)} 条", flush=True)
     fps = float(mcfg.get("fps", 1.0))
     max_frames = int(mcfg.get("max_video_frames", 16))
 
@@ -399,6 +409,12 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     grad_accum = int(tr["gradient_accumulation_steps"])
     steps_per_epoch = math.ceil(len(train_loader) / grad_accum)
     total_steps = steps_per_epoch * epochs
+    print(
+        f"[setup] 每步有效 batch={tr['per_device_train_batch_size']}x{grad_accum}={int(tr['per_device_train_batch_size']) * grad_accum}，"
+        f"每个 epoch {steps_per_epoch} 步，共 {epochs} 个 epoch = {total_steps} 步；"
+        f"每 {tr.get('logging_steps', 5)} 步打印一次 loss，每 {tr.get('eval_steps', 40)} 步验证并保存",
+        flush=True,
+    )
     warmup_steps = int(total_steps * float(tr.get("warmup_ratio", 0.03)))
     optimizer = torch.optim.AdamW(
         [p for p in model.parameters() if p.requires_grad],
@@ -509,7 +525,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             print(f"[warn] failed to save train_state: {exc}")
 
     def _log(rec: dict[str, Any]) -> None:
-        print(rec)
+        print(rec, flush=True)
         with log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
 
@@ -595,6 +611,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 # resumed run continues exactly where it stopped.
                 micro += 1
                 continue
+            t_micro = time.time()
             batch = move_to_device(batch, device)
             outputs = model(**batch)
             raw_loss = outputs.loss
@@ -602,6 +619,12 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
             accum_loss += float(raw_loss.detach().cpu())
             pending += 1
             micro += 1
+            print(
+                f"[train] epoch {epoch + 1}/{epochs} | 累积 {pending}/{grad_accum} | "
+                f"loss {float(raw_loss.detach().cpu()):.4f} | 本微批 {time.time() - t_micro:.1f}s | "
+                f"已用 {time.time() - t0:.0f}s | 已优化 {step}/{total_steps} 步",
+                flush=True,
+            )
             if pending == grad_accum:
                 if _optimizer_step(epoch):
                     break
@@ -634,9 +657,9 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     _sync_to_drive(best_dir, drive_root)
     _sync_to_drive(log_path, drive_root)
     _write_state("finished", epochs - 1, None)
-    print(f"done: {final_dir} (best_step={best_step}, best_val_loss={best_val:.4f}, early_stopped={stopped_early})")
+    print(f"done: {final_dir} (best_step={best_step}, best_val_loss={best_val:.4f}, early_stopped={stopped_early})", flush=True)
     if drive_root:
-        print(f"[drive] final artifacts synced to {drive_root}")
+        print(f"[drive] final artifacts synced to {drive_root}", flush=True)
 
 
 def main() -> None:
