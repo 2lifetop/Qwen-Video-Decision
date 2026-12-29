@@ -30,3 +30,7 @@ reports/smoke/
 Thumbs.db
 .idea/
 .vscode/
+
+# Colab local sync state & saved quick-settings overrides
+.colab_state.json
+configs/train_colab.overrides.json

@@ -100,6 +100,25 @@ train:
 - 想下载到本地：直接 `files.download("/content/drive/MyDrive/qwen-video-decision/results/qwen2.5-vl-3b-lora-v2/qwen_video_decision_results.zip")`，
   或到 Google Drive 网页端 `MyDrive/qwen-video-decision/` 查看。
 
+## 4.2 一键同步代码 / 依赖 / 数据（Notebook 中的「一键同步」格）
+
+代码推送到 GitHub 后，Colab 里**只需要重新运行「一键同步」这一格**（`python -u -m qwen_video_decision.colab_sync`），
+它会依次处理三件事，且每步都是幂等的：
+
+| 步骤 | 何时执行 | 做什么 |
+|---|---|---|
+| 1. 代码 | 每次都执行 | 丢弃受控文件的本地改动（`configs/train_colab.yaml` 等），`git pull --ff-only` 拉取 `main`，打印旧/新提交与变更文件列表，并自动重新套用保存的 `OVERRIDES` |
+| 2. 依赖 | 仅当 `scripts/setup_colab.sh` / `pyproject.toml` 变化或关键包导入失败 | 运行 `bash scripts/setup_colab.sh`；否则 1 秒内跳过 |
+| 3. 数据 | 仅当 `configs/data.yaml`、`configs/eval_set.yaml` 或生成器/校验器代码变化，或数据文件缺失 | 优先从 Drive 的 `data_cache/qvd-data-<指纹>.zip` 恢复；否则本地重新生成（视频 + 划分 + 独立评分集）并缓存到 Drive |
+
+- 同步状态保存在仓库根目录的 `.colab_state.json`（已 gitignore），记录依赖/数据指纹，所以重复运行很快。
+- 快捷设置格的 `OVERRIDES` 会同时保存到 `configs/train_colab.overrides.json`（已 gitignore）；
+  `colab_sync` 拉取代码后会把它重新写回 `configs/train_colab.yaml`，所以**不用重新填参数**。
+- 数据缓存：`MyDrive/qwen-video-decision/data_cache/qvd-data-<指纹>.zip`（约 43MB），Drive 端最多保留 2 份。
+- 常用开关：`--no-deps`（跳过依赖检查）、`--no-data`（跳过数据）、`--force-deps`（强制重装）、
+  `--force-data`（强制重建数据）、`--no-pull`（只检查本地）。
+- 训练产物（checkpoint/best/final/日志）仍由训练脚本自动同步到 Drive，`--resume` 会从 Drive 恢复，不受影响。
+
 ## 5. 训练设置快捷修改（Notebook 中的 `OVERRIDES` 代码格）
 
 Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者用的：只改 `OVERRIDES` 里的数字，
@@ -125,13 +144,11 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 
 1. 上传 notebook 到 Colab，运行时选 **L4** 或 **A100 40GB**。
 2. 第 1 格：检查 GPU、挂载 Drive（带 3 次重试；失败会提示，训练仍可继续）。
-3. 第 2 格：`git clone` 仓库。
-4. 第 3 格：运行 `bash scripts/setup_colab.sh`。
-5. 第 4 格：生成 v2 数据 + 独立评分集。
-6. 第 5、6 格：按需改 `OVERRIDES` 并运行，预览生效配置。
-7. 第 7 格：开始/继续训练（带 `--resume` 和 Drive 同步）。
-8. 断线后：重新执行第 1、2、3、4 格（挂载/克隆/装包/生成数据），再运行第 6、7 格，会自动续训。
-9. 训练完依次运行评测格、导出格、下载格。
+3. 第 3 格（**一键同步**）：首次自动克隆仓库，之后每次运行都会拉取最新代码、按需更新依赖、恢复/重建数据。
+4. 第 5 格（训练设置快捷修改）：按需改 `OVERRIDES` 并运行，预览生效配置；它会把设置保存到 `configs/train_colab.overrides.json`。
+5. 第 6 格：开始/继续训练（带 `--resume` 和 Drive 同步）。
+6. 断线或代码更新后：重新执行第 1 格（挂载 Drive）和第 3 格（一键同步），再运行第 5、6 格；训练会从 Drive 最新 checkpoint 自动续训。
+7. 训练完依次运行评测格、导出格、下载格。
 
 ## 7. 常见问题与调参
 
