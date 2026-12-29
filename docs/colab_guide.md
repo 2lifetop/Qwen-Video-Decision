@@ -156,7 +156,41 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 4. 第 5 格（训练设置快捷修改）：按需改 `OVERRIDES` 并运行，预览生效配置；它会把设置保存到 `configs/train_colab.overrides.json`。
 5. 第 6 格：开始/继续训练（带 `--resume` 和 Drive 同步）。
 6. 断线或代码更新后：重新执行第 1 格（挂载 Drive）和第 3 格（一键同步），再运行第 5、6 格；训练会从 Drive 最新 checkpoint 自动续训。
-7. 训练完依次运行评测格、导出格、下载格。
+7. 训练完运行第 8 格「训练效果测试」：LoRA 评测 + 基座对比 + 错题分析 + 验证曲线（见 6.1）。
+8. 再依次运行导出格（第 9 格）、下载格（第 10 格）。
+
+## 6.1 训练效果测试（Notebook「训练效果测试」格 + `eval_report` 模块）
+
+训练结束后运行这一格，会对**独立评分集** `data/eval_set/eval.jsonl`（160 条，种子 777，与训练数据不重叠）
+做三件事：
+
+1. **LoRA 评测**：`python -u -m qwen_video_decision.evaluate --split data/eval_set/eval.jsonl --model Qwen/Qwen2.5-VL-3B-Instruct --adapter outputs/<运行名>/final --output reports/eval_lora_colab.json --save-predictions reports/predictions_lora_colab.jsonl`
+2. **基座对比**：同一命令不带 `--adapter`，输出 `reports/eval_base_colab.json` 与 `reports/predictions_base_colab.jsonl`（不想等可把格里的 `EVAL_BASE` 改成 `False`）
+3. **离线报告**（`python -u -m qwen_video_decision.eval_report ...`，几秒钟）：
+   - `compare`：基座 vs LoRA 总体与分任务对比 → `reports/eval_comparison_colab.md` / `.json`
+   - `errors`：错题按任务、题型（`question_type`）、排序规则（`rule`）、审核类别、遮挡情况细分 + 错题示例 → `reports/error_analysis_colab.md`
+   - `curve`：从 `outputs/<运行名>/train_log.jsonl` 提取 `val_loss` 曲线 → `reports/val_curve_colab.md`
+
+常用指标：
+
+| 指标 | 含义 |
+|---|---|
+| accuracy / macro_accuracy | 全部样本微平均 / 四任务等权平均准确率 |
+| schema_valid_rate / parse_error_rate | 输出 JSON 通过结构校验的比例 / 无法解析的比例 |
+| 结构化决策 | color + shape + position 全对才算对；报告另有各字段准确率 |
+| 多选问答 | 选项字母一致；错题分析会按 `first_color / last_shape / count_shape ...` 细分 |
+| 内容审核 | verdict 与 category 同时正确；按 `safe / violence / spam / privacy` 细分 |
+| 推荐排序 | 完整排序列表完全一致；另有 top1、NDCG@3/@4、Kendall τ；按 `price_asc / rating_desc ...` 细分 |
+
+注意：
+
+- `final/` 默认复制自验证最优的 `best/`，所以评测 `final` 就是评最优权重；想对比某个中间 checkpoint，
+  把 `--adapter` 改成 `outputs/<运行名>/checkpoint-<步数>` 即可。
+- **旧版 `reports/eval_comparison.md`（0.9062）是 v1 数据的历史结果**（960 条训练样本、旧版评分集内容），
+  不能当作 v2 的基准；v2 训练完请以 `reports/eval_*_colab.md` 为准。
+- 离线复算报告（不需要 GPU）：先 `git pull` 到最新代码，然后
+  `python -u -m qwen_video_decision.eval_report errors --split data/eval_set/eval.jsonl --predictions reports/predictions_lora_colab.jsonl --out-md reports/error_analysis_colab.md`，
+  `compare`、`curve` 同理。
 
 ## 7. 常见问题与调参
 
