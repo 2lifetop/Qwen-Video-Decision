@@ -1,0 +1,124 @@
+"""Export training results (LoRA adapter, logs, reports) to Google Drive.
+
+Works both on Colab (mounted Drive at /content/drive/MyDrive) and locally
+(pass --drive-dir to any directory).
+
+Usage:
+    python -m qwen_video_decision.export_to_drive \
+        --run-dir outputs/qwen2.5-vl-3b-lora-v2 \
+        --drive-dir /content/drive/MyDrive/qwen-video-decision/results \
+        [--reports reports/eval_lora_colab.json reports/eval_comparison.json] \
+        [--zip-name qwen_video_decision_results.zip]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import time
+import zipfile
+from pathlib import Path
+from typing import Any
+
+
+def _dir_size(path: Path) -> int:
+    return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) if path.is_dir() else 0
+
+
+def export_to_drive(
+    run_dir: str | Path,
+    drive_dir: str | Path,
+    *,
+    root: str | Path | None = None,
+    reports: list[str] | None = None,
+    zip_name: str = "qwen_video_decision_results.zip",
+    include_checkpoints: bool = False,
+) -> dict[str, Any]:
+    """Copy final adapter + logs (+ reports) into ``drive_dir`` and zip them.
+
+    Returns a summary dict written to ``<drive_dir>/_export_manifest.json``.
+    """
+    root_path = Path(root) if root else Path(__file__).resolve().parents[2]
+    run_path = Path(run_dir)
+    if not run_path.is_absolute():
+        run_path = root_path / run_path
+    drive = Path(drive_dir)
+    drive.mkdir(parents=True, exist_ok=True)
+    results = drive / "results"
+    results.mkdir(parents=True, exist_ok=True)
+
+    copied: list[str] = []
+    for name in ("final", "best"):
+        src = run_path / name
+        if src.is_dir():
+            dst = results / name
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(src, dst)
+            copied.append(str(dst))
+    for name in ("train_log.jsonl", "state.json"):
+        src = run_path / name
+        if src.exists():
+            dst = results / name
+            shutil.copy2(src, dst)
+            copied.append(str(dst))
+    if include_checkpoints:
+        for ckpt in sorted(run_path.glob("checkpoint-*")):
+            if ckpt.is_dir():
+                dst = results / ckpt.name
+                if dst.exists():
+                    shutil.rmtree(dst)
+                shutil.copytree(ckpt, dst)
+                copied.append(str(dst))
+
+    report_paths: list[Path] = []
+    for r in reports or []:
+        p = Path(r)
+        if not p.is_absolute():
+            p = root_path / p
+        if p.exists():
+            dst = results / p.name
+            shutil.copy2(p, dst)
+            copied.append(str(dst))
+            report_paths.append(dst)
+
+    # zip the results directory (exclude any previous zip)
+    zip_path = drive / zip_name
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for f in results.rglob("*"):
+            if f.is_file():
+                zf.write(f, f.relative_to(drive))
+
+    manifest = {
+        "exported_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "run_dir": str(run_path),
+        "drive_dir": str(drive),
+        "copied": copied,
+        "zip": str(zip_path),
+        "zip_size_bytes": zip_path.stat().st_size if zip_path.exists() else 0,
+        "results_size_bytes": _dir_size(results),
+        "reports": [str(p) for p in report_paths],
+    }
+    (drive / "_export_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return manifest
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Export training results to Google Drive")
+    parser.add_argument("--run-dir", default="outputs/qwen2.5-vl-3b-lora-v2")
+    parser.add_argument("--drive-dir", default="/content/drive/MyDrive/qwen-video-decision/results")
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--reports", nargs="*", default=["reports/eval_lora_colab.json", "reports/eval_comparison.json", "reports/data_report.md"])
+    parser.add_argument("--zip-name", default="qwen_video_decision_results.zip")
+    parser.add_argument("--include-checkpoints", action="store_true")
+    args = parser.parse_args()
+    manifest = export_to_drive(
+        args.run_dir, args.drive_dir, root=args.root, reports=args.reports,
+        zip_name=args.zip_name, include_checkpoints=args.include_checkpoints,
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

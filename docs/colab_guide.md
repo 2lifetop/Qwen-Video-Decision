@@ -57,6 +57,35 @@ eva-decord>=0.6.1      opencv-python-headless>=4.10  pyyaml  safetensors  einops
   并在 Drive 端只保留最近 2 个 checkpoint，节省配额。
 - 建议：Colab 运行时“空闲断开”调到最长；训练期间不要关闭浏览器标签页。
 
+## 4.1 Google Drive 对接（保存训练成果）
+
+训练配置 `configs/train_colab.yaml` 已默认写入：
+
+```yaml
+train:
+  drive_sync_dir: /content/drive/MyDrive/qwen-video-decision/checkpoints
+```
+
+工作方式：
+
+| 时机 | 同步内容 |
+|---|---|
+| 每次验证改善 | `best/`（最佳 LoRA 权重） |
+| 每个 eval/save 步 | `checkpoint-<step>/`（含 adapter + `train_state.pt`） |
+| 每次状态更新 | `state.json`（进度/loss） |
+| 训练结束 | `final/`（最佳权重导出）、`train_log.jsonl`、`state.json` |
+
+- Drive 端自动维护 `_drive_manifest.json`，记录已保存的文件/目录、大小、更新时间，可随时核对成果是否落盘。
+- Drive 端只保留最近 `save_total_limit`（默认 2）个 checkpoint，避免配额膨胀。
+- **断线续训**：Colab 重启后本地 `outputs/` 为空时，`--resume` 会自动从 Drive 把最新 checkpoint、
+  `train_log.jsonl`、`state.json` 拷回本地，再继续训练；若本地已有 checkpoint，则直接用本地的。
+- **保存最终成果到 Drive**：Notebook 最后两格会运行
+  `python -m qwen_video_decision.export_to_drive --run-dir outputs/qwen2.5-vl-3b-lora-v2 --drive-dir /content/drive/MyDrive/qwen-video-decision/results --reports reports/eval_lora_colab.json reports/data_report.md`，
+  把 `final/`、`best/`、日志、评测报告复制到 Drive 的 `results/` 目录，并打包成
+  `qwen_video_decision_results.zip` 供下载；同时写出 `_export_manifest.json` 记录导出清单和大小。
+- 想下载到本地：直接 `files.download("/content/drive/MyDrive/qwen-video-decision/results/qwen_video_decision_results.zip")`，
+  或到 Google Drive 网页端 `MyDrive/qwen-video-decision/` 查看。
+
 ## 5. 操作步骤（Notebook：`scripts/colab_train.ipynb`）
 
 1. 上传 notebook 到 Colab，运行时选 **A100 40GB**。

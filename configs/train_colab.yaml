@@ -62,5 +62,6 @@ train:
   lr_reduce_patience: 3
   lr_reduce_factor: 0.5
   min_lr: 1.0e-6
-  # Set this to a Google Drive path in Colab to sync checkpoints/state/logs.
-  drive_sync_dir: null
+  # Google Drive output directory (mounted in Colab). Checkpoints, final
+  # adapter, logs and the manifest are synced here automatically.
+  drive_sync_dir: /content/drive/MyDrive/qwen-video-decision/checkpoints

@@ -34,12 +34,17 @@ from .vlm import MODEL_INPUT_KEYS, encode_conversation
 
 
 def _sync_to_drive(path: Path, drive_root: str | None, keep_checkpoints: int = 2) -> None:
-    """Best-effort copy of a checkpoint/log to a Google Drive mount (Colab)."""
+    """Best-effort copy of a checkpoint/log to a Google Drive mount (Colab).
+
+    After copying, writes/updates ``<drive_root>/_drive_manifest.json`` recording
+    which artifacts are on Drive (name, kind, size, updated_at, source).
+    """
     if not drive_root:
         return
     try:
-        dst = Path(drive_root) / path.name
-        dst.parent.mkdir(parents=True, exist_ok=True)
+        drive = Path(drive_root)
+        drive.mkdir(parents=True, exist_ok=True)
+        dst = drive / path.name
         if path.is_dir():
             if dst.exists():
                 shutil.rmtree(dst)
@@ -49,14 +54,43 @@ def _sync_to_drive(path: Path, drive_root: str | None, keep_checkpoints: int = 2
         # Prune old checkpoint-<step> dirs on Drive to save quota.
         if path.is_dir() and re.fullmatch(r"checkpoint-\d+", path.name) and keep_checkpoints > 0:
             drive_ckpts = sorted(
-                [(int(m.group(1)), p) for p in Path(drive_root).glob("checkpoint-*")
+                [(int(m.group(1)), p) for p in drive.glob("checkpoint-*")
                  if (m := re.fullmatch(r"checkpoint-(\d+)", p.name)) and p.is_dir()],
                 key=lambda x: x[0],
             )
             for _, old in drive_ckpts[:-keep_checkpoints]:
                 shutil.rmtree(old, ignore_errors=True)
+        _update_drive_manifest(drive, dst)
     except Exception as exc:  # noqa: BLE001
         print(f"[warn] drive sync failed for {path}: {exc}")
+
+
+def _update_drive_manifest(drive: Path, item: Path) -> None:
+    """Record synced artifacts in a small manifest for verification."""
+    manifest_path = drive / "_drive_manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    except (OSError, ValueError):
+        manifest = {}
+    artifacts = manifest.setdefault("artifacts", {})
+    if item.is_dir():
+        size = sum(f.stat().st_size for f in item.rglob("*") if f.is_file())
+        kind = "dir"
+    else:
+        size = item.stat().st_size if item.exists() else 0
+        kind = "file"
+    artifacts[item.name] = {
+        "kind": kind,
+        "size_bytes": size,
+        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "drive_path": str(item),
+    }
+    manifest["drive_root"] = str(drive)
+    manifest["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    try:
+        manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError as exc:
+        print(f"[warn] failed to update drive manifest: {exc}")
 
 
 def _latest_checkpoint(out_dir: Path) -> Path | None:
@@ -66,6 +100,34 @@ def _latest_checkpoint(out_dir: Path) -> Path | None:
         if m and p.is_dir():
             ckpts.append((int(m.group(1)), p))
     return max(ckpts, key=lambda x: x[0])[1] if ckpts else None
+
+
+def _restore_checkpoints_from_drive(out_dir: Path, drive_root: str | None, keep: int = 2) -> None:
+    """If local has no checkpoint but Drive does (fresh Colab runtime), copy
+    the newest Drive checkpoints back so --resume can continue."""
+    if not drive_root:
+        return
+    drive = Path(drive_root)
+    if not drive.is_dir():
+        return
+    drive_ckpts = sorted(
+        [(int(m.group(1)), p) for p in drive.glob("checkpoint-*")
+         if (m := re.fullmatch(r"checkpoint-(\d+)", p.name)) and p.is_dir()],
+        key=lambda x: x[0],
+    )
+    if not drive_ckpts:
+        return
+    for _, src in drive_ckpts[-max(1, keep):]:
+        dst = out_dir / src.name
+        if not dst.exists():
+            shutil.copytree(src, dst)
+            print(f"[drive] restored checkpoint from Drive: {src.name}")
+    # Also restore the latest train_log / state for continuity.
+    for name in ("train_log.jsonl", "state.json"):
+        src = drive / name
+        if src.exists() and not (out_dir / name).exists():
+            shutil.copy2(src, out_dir / name)
+            print(f"[drive] restored {name} from Drive")
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -210,6 +272,8 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         drive_root = os.environ.get("QVD_DRIVE_SYNC_DIR") or None
     if drive_root:
         drive_root = str(Path(drive_root).expanduser())
+    if resume and _latest_checkpoint(out_dir) is None and drive_root:
+        _restore_checkpoints_from_drive(out_dir, drive_root)
     resume_ckpt = _latest_checkpoint(out_dir) if resume else None
     if resume and resume_ckpt is None:
         print("[resume] no checkpoint-* found, starting from scratch")
@@ -435,6 +499,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 evals_since_lr = 0
                 model.save_pretrained(best_dir)
                 processor.save_pretrained(best_dir)
+                _sync_to_drive(best_dir, drive_root)
             else:
                 evals_since_best += 1
                 evals_since_lr += 1
@@ -452,7 +517,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
                 model.save_pretrained(ckpt)
                 processor.save_pretrained(ckpt)
                 _save_train_state(ckpt)
-                _sync_to_drive(ckpt, drive_root)
+                _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
                 _prune_checkpoints(int(tr.get("save_total_limit", 0)))
             # LR plateau adaptation: lower the LR when validation stalls.
             if lr_patience > 0 and evals_since_lr >= lr_patience:
@@ -500,7 +565,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         model.save_pretrained(ckpt)
         processor.save_pretrained(ckpt)
         _save_train_state(ckpt)
-        _sync_to_drive(ckpt, drive_root)
+        _sync_to_drive(ckpt, drive_root, int(tr.get("save_total_limit", 2)))
         _prune_checkpoints(int(tr.get("save_total_limit", 0)))
 
     # Export the best validation weights as the final adapter.
@@ -514,9 +579,12 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         model.save_pretrained(final_dir)
         processor.save_pretrained(final_dir)
     _sync_to_drive(final_dir, drive_root)
+    _sync_to_drive(best_dir, drive_root)
     _sync_to_drive(log_path, drive_root)
     _write_state("finished", epochs - 1, None)
     print(f"done: {final_dir} (best_step={best_step}, best_val_loss={best_val:.4f}, early_stopped={stopped_early})")
+    if drive_root:
+        print(f"[drive] final artifacts synced to {drive_root}")
 
 
 def main() -> None:
