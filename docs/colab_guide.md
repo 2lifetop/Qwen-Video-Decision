@@ -187,7 +187,20 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
     `phase / micro / micro_total / pending / eta_s / gpu_used_gb / gpu_util_pct / updated_at`），
     也会同步到 Google Drive，可在 Colab 外查看
   - 心跳间隔可用快捷设置里的 `heartbeat_seconds` 调整（写入环境变量 `QVD_HEARTBEAT_SECONDS`）
-  - 训练格用 `python -u` 无缓冲输出；旧版 Notebook 请在训练命令前加 `-u`
+  - **Colab 里子进程输出默认不会实时出现在单元格**（`python -u` / `flush=True` 也没用，因为
+    `subprocess.run` 不会把子进程 stdout 实时转发到单元格）。新版 Notebook 的同步/训练/评测/导出格
+    统一调用 `qwen_video_decision.console.run_stream()`（`subprocess.Popen` 逐行读取 +
+    父进程 `print(flush=True)`），每行同时追加到 `reports/colab_console.log`；子进程超过 60 秒
+    没有新输出时还会打印一行
+    `[watch HH:MM:SS] 子进程仍在运行 | 已用 x 分钟 | 已 N 秒无新输出 | 最近一行: ...`，
+    所以哪怕模型下载/首个微批很慢，也一直能看到“还在跑”。
+  - 这次改的是**Notebook 单元格代码**（不是纯训练脚本），旧会话里的训练格仍是
+    `subprocess.run(cmd, check=True)`，**必须重新上传一次新版 Notebook**（或把旧训练格整体替换成
+    新版训练格代码）才能实时看到输出；之后纯代码更新只需「一键同步」。若在旧会话里运行，重新上传前
+    可先用临时单元格 `!tail -n 20 outputs/<运行名>/train_log.jsonl` 或查看 Drive 上 `state.json` 确认进度。
+  - 也可以在另一个临时单元格里查看进度：
+    `!tail -n 20 reports/colab_console.log` 或 `!cat outputs/qwen2.5-vl-3b-lora-v2/state.json`
+    （Drive 上 `checkpoints/<运行名>/state.json` 也会持续更新）。
   - 首次运行要下载约 6GB 模型并加载到 GPU（显存涨到 20GB 左右属正常）
 - **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
