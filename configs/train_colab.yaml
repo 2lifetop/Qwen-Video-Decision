@@ -1,0 +1,66 @@
+# Colab / A100-40GB LoRA SFT configuration for Qwen2.5-VL-3B.
+#
+# Key differences vs configs/train.yaml (local RTX 5060 Ti 16GB):
+# - batch=4 + grad_accum=4 (effective batch 16, same as local 1x8 x2 epochs...)
+#   A100 40GB has enough headroom; if you get OOM lower per_device_train_batch_size to 2.
+# - save/eval every 25 steps with save_total_limit=2 (checkpoints are ~120MB each
+#   and are synced to Drive; keep Drive usage small).
+# - drive_sync_dir: set to /content/drive/MyDrive/qwen-video-decision/checkpoints
+#   in Colab after mounting Drive; leave null locally.
+# - resume: run with `--resume` after a Colab disconnect; the latest
+#   checkpoint-<step> (adapter + train_state.pt with optimizer/scheduler) is
+#   restored and training continues from the next batch.
+
+model:
+  base: Qwen/Qwen2.5-VL-3B-Instruct
+  dtype: bfloat16
+  attn_implementation: sdpa
+  gradient_checkpointing: true
+  # Keep the same per-frame budget as the local run for comparable results.
+  min_pixels: 200704
+  max_pixels: 401408
+  fps: 2.0
+  max_video_frames: 16
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+train:
+  output_dir: outputs/qwen2.5-vl-3b-lora-v2
+  # Colab free/Pro sessions can be interrupted; --resume picks up from the
+  # latest checkpoint. Keep total epochs modest and rely on early stopping.
+  num_train_epochs: 3
+  per_device_train_batch_size: 4
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  logging_steps: 5
+  eval_strategy: steps
+  eval_steps: 25
+  save_steps: 25
+  save_total_limit: 2
+  bf16: true
+  report_to: none
+  dataloader_num_workers: 2
+  seed: 42
+  early_stopping_patience: 6
+  early_stopping_min_delta: 0.0005
+  lr_reduce_patience: 3
+  lr_reduce_factor: 0.5
+  min_lr: 1.0e-6
+  # Set this to a Google Drive path in Colab to sync checkpoints/state/logs.
+  drive_sync_dir: null

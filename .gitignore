@@ -12,6 +12,8 @@ data/generated/
 data/splits/
 data/eval_videos/
 data/eval_set/
+data/smoke_v2/
+data/smoke_v2_videos/
 outputs/
 checkpoints/
 wandb/

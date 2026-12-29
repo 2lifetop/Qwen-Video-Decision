@@ -314,13 +314,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Local training progress dashboard")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--run-dir", default=DEFAULT_RUN)
+    parser.add_argument("--run-dir", default=None, help="defaults to train.output_dir from configs/train.yaml")
     parser.add_argument("--root", default=None)
     parser.add_argument("--open", action="store_true", help="Open the page in the default browser")
     args = parser.parse_args()
 
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
-    run_dir = Path(args.run_dir)
+    run_dir_value = args.run_dir
+    if not run_dir_value:
+        try:
+            tcfg = yaml.safe_load((root / "configs" / "train.yaml").read_text(encoding="utf-8"))
+            run_dir_value = tcfg["train"]["output_dir"]
+        except Exception:  # noqa: BLE001
+            run_dir_value = DEFAULT_RUN
+    run_dir = Path(run_dir_value)
     if not run_dir.is_absolute():
         run_dir = root / run_dir
 

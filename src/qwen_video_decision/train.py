@@ -2,6 +2,12 @@
 
 Usage:
     python -m qwen_video_decision.train --train-config configs/train.yaml --data-config configs/data.yaml
+
+Resume after an interruption (e.g. Colab disconnect):
+    python -m qwen_video_decision.train --train-config configs/train_colab.yaml --resume
+The latest checkpoint under <output_dir>/checkpoint-* is loaded and training
+continues from its step; optimizer/scheduler/early-stopping state is restored
+from <checkpoint>/train_state.pt.
 """
 
 from __future__ import annotations
@@ -9,8 +15,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import random
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -19,10 +27,45 @@ import torch
 import torch.nn as nn
 import yaml
 from torch.utils.data import DataLoader, Dataset
-from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration, get_cosine_schedule_with_warmup
-from peft import LoraConfig, get_peft_model
+from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
+from peft import LoraConfig, PeftModel, get_peft_model
 
 from .vlm import MODEL_INPUT_KEYS, encode_conversation
+
+
+def _sync_to_drive(path: Path, drive_root: str | None, keep_checkpoints: int = 2) -> None:
+    """Best-effort copy of a checkpoint/log to a Google Drive mount (Colab)."""
+    if not drive_root:
+        return
+    try:
+        dst = Path(drive_root) / path.name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_dir():
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(path, dst)
+        else:
+            shutil.copy2(path, dst)
+        # Prune old checkpoint-<step> dirs on Drive to save quota.
+        if path.is_dir() and re.fullmatch(r"checkpoint-\d+", path.name) and keep_checkpoints > 0:
+            drive_ckpts = sorted(
+                [(int(m.group(1)), p) for p in Path(drive_root).glob("checkpoint-*")
+                 if (m := re.fullmatch(r"checkpoint-(\d+)", p.name)) and p.is_dir()],
+                key=lambda x: x[0],
+            )
+            for _, old in drive_ckpts[:-keep_checkpoints]:
+                shutil.rmtree(old, ignore_errors=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[warn] drive sync failed for {path}: {exc}")
+
+
+def _latest_checkpoint(out_dir: Path) -> Path | None:
+    ckpts = []
+    for p in out_dir.glob("checkpoint-*"):
+        m = re.fullmatch(r"checkpoint-(\d+)", p.name)
+        if m and p.is_dir():
+            ckpts.append((int(m.group(1)), p))
+    return max(ckpts, key=lambda x: x[0])[1] if ckpts else None
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -150,13 +193,26 @@ def evaluate(model, loader, device):
     return total_loss / max(1, n)
 
 
-def train(train_config: str, data_config: str, root: str | None = None) -> None:
+def train(train_config: str, data_config: str, root: str | None = None, resume: bool = False) -> None:
     root_path = Path(root) if root else Path(__file__).resolve().parents[2]
     tcfg = yaml.safe_load(Path(train_config).read_text(encoding="utf-8"))
     dcfg = yaml.safe_load(Path(data_config).read_text(encoding="utf-8"))
     mcfg, lcfg, tr = tcfg["model"], tcfg["lora"], tcfg["train"]
     device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"device={device} gpu={torch.cuda.get_device_name(0) if device == 'cuda' else 'cpu'}")
+
+    out_dir = root_path / tr["output_dir"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    best_dir = out_dir / "best"
+    state_path = out_dir / "state.json"
+    drive_root = tr.get("drive_sync_dir")
+    if not drive_root:
+        drive_root = os.environ.get("QVD_DRIVE_SYNC_DIR") or None
+    if drive_root:
+        drive_root = str(Path(drive_root).expanduser())
+    resume_ckpt = _latest_checkpoint(out_dir) if resume else None
+    if resume and resume_ckpt is None:
+        print("[resume] no checkpoint-* found, starting from scratch")
 
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
     processor = AutoProcessor.from_pretrained(
@@ -195,7 +251,12 @@ def train(train_config: str, data_config: str, root: str | None = None) -> None:
         bias="none",
         task_type="CAUSAL_LM",
     )
-    model = get_peft_model(model, lora_config)
+    if resume_ckpt is not None:
+        # Load the saved adapter weights on top of the freshly built model.
+        model = PeftModel.from_pretrained(model, str(resume_ckpt), is_trainable=True)
+        print(f"[resume] loaded adapter from {resume_ckpt}")
+    else:
+        model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
     model.to(device)
 
@@ -230,9 +291,31 @@ def train(train_config: str, data_config: str, root: str | None = None) -> None:
         [p for p in model.parameters() if p.requires_grad],
         lr=float(tr["learning_rate"]), weight_decay=float(tr.get("weight_decay", 0.01)),
     )
-    scheduler = get_cosine_schedule_with_warmup(optimizer, warmup_steps, max(1, total_steps))
-    out_dir = root_path / tr["output_dir"]
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # LR scale is mutable so a plateau can lower the learning rate without
+    # rebuilding the cosine schedule.
+    lr_state = {"scale": 1.0}
+
+    def _lr_lambda(current_step: int) -> float:
+        if current_step < warmup_steps:
+            warm = float(current_step) / max(1, warmup_steps)
+        else:
+            progress = float(current_step - warmup_steps) / max(1, total_steps - warmup_steps)
+            warm = 0.5 * (1.0 + math.cos(math.pi * min(1.0, progress)))
+        return warm * lr_state["scale"]
+
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, _lr_lambda)
+
+    # Early stopping / LR plateau configuration
+    es_patience = int(tr.get("early_stopping_patience", 6))
+    es_min_delta = float(tr.get("early_stopping_min_delta", 0.0005))
+    lr_patience = int(tr.get("lr_reduce_patience", 3))
+    lr_factor = float(tr.get("lr_reduce_factor", 0.5))
+    min_lr = float(tr.get("min_lr", 1e-6))
+    best_val = float("inf")
+    evals_since_best = 0
+    evals_since_lr = 0
+    best_step = 0
+    stopped_early = False
 
     log_path = out_dir / "train_log.jsonl"
     step, micro = 0, 0
@@ -242,13 +325,87 @@ def train(train_config: str, data_config: str, root: str | None = None) -> None:
     model.train()
     t0 = time.time()
 
-    def _optimizer_step(epoch_idx: int) -> None:
-        nonlocal step, accum_loss, pending
-        if pending == 0:
+    # ---- restore training state when resuming from a checkpoint ----
+    resume_micro = 0
+    if resume_ckpt is not None:
+        resume_state_path = resume_ckpt / "train_state.pt"
+        if resume_state_path.exists():
+            st = torch.load(resume_state_path, map_location="cpu", weights_only=False)
+            step = int(st.get("step", 0))
+            best_val = float(st.get("best_val", float("inf")))
+            best_step = int(st.get("best_step", 0))
+            evals_since_best = int(st.get("evals_since_best", 0))
+            evals_since_lr = int(st.get("evals_since_lr", 0))
+            lr_state["scale"] = float(st.get("lr_scale", 1.0))
+            try:
+                optimizer.load_state_dict(st["optimizer"])
+                scheduler.load_state_dict(st["scheduler"])
+            except Exception as exc:  # noqa: BLE001
+                print(f"[resume][warn] optimizer/scheduler state not restored: {exc}")
+            t0 = time.time() - float(st.get("elapsed_s", 0.0))
+            resume_micro = step * grad_accum
+            micro = resume_micro
+            print(f"[resume] restored state: step={step}, best_val={best_val:.4f}, best_step={best_step}, lr_scale={lr_state['scale']}")
+        else:
+            print(f"[resume][warn] {resume_state_path} missing; adapter loaded but counters reset")
+
+    def _prune_checkpoints(keep: int) -> None:
+        if keep <= 0:
             return
-        # Every micro-batch was scaled by 1/grad_accum. If this window has
-        # fewer than grad_accum micro-batches (tail/epoch end), rescale so the
-        # step is still the mean over the micro-batches actually accumulated.
+        ckpts = sorted(
+            [(int(m.group(1)), p) for p in out_dir.glob("checkpoint-*")
+             if (m := re.fullmatch(r"checkpoint-(\d+)", p.name)) and p.is_dir()],
+            key=lambda x: x[0],
+        )
+        for _, old in ckpts[:-keep]:
+            shutil.rmtree(old, ignore_errors=True)
+
+    def _write_state(status: str, epoch_idx: int, loss: float | None) -> None:
+        state = {
+            "status": status,
+            "step": step,
+            "total_steps": total_steps,
+            "epoch": epoch_idx,
+            "epochs": epochs,
+            "loss": round(loss, 4) if loss is not None else None,
+            "val_loss": round(best_val, 4) if best_val != float("inf") else None,
+            "elapsed_s": round(time.time() - t0, 1),
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        try:
+            state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            _sync_to_drive(state_path, drive_root)
+        except OSError:
+            pass
+
+    def _save_train_state(ckpt: Path) -> None:
+        """Persist optimizer/scheduler/early-stopping counters next to adapter."""
+        try:
+            torch.save({
+                "step": step,
+                "best_val": best_val,
+                "best_step": best_step,
+                "evals_since_best": evals_since_best,
+                "evals_since_lr": evals_since_lr,
+                "lr_scale": lr_state["scale"],
+                "elapsed_s": time.time() - t0,
+                "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(),
+            }, ckpt / "train_state.pt")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] failed to save train_state: {exc}")
+
+    def _log(rec: dict[str, Any]) -> None:
+        print(rec)
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def _optimizer_step(epoch_idx: int) -> bool:
+        """Run one optimizer step; return True if training should stop early."""
+        nonlocal step, accum_loss, pending, best_val, evals_since_best
+        nonlocal evals_since_lr, best_step, stopped_early
+        if pending == 0:
+            return False
         if pending < grad_accum:
             scale = grad_accum / pending
             for p in model.parameters():
@@ -260,30 +417,70 @@ def train(train_config: str, data_config: str, root: str | None = None) -> None:
         optimizer.zero_grad()
         step += 1
         if step % int(tr.get("logging_steps", 5)) == 0:
-            rec = {
+            _log({
                 "step": step,
                 "epoch": epoch_idx,
                 "loss": round(accum_loss / pending, 4),
+                "lr": round(optimizer.param_groups[0]["lr"], 8),
                 "elapsed_s": round(time.time() - t0, 1),
-            }
-            print(rec)
-            with log_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec) + "\n")
+            })
+            _write_state("running", epoch_idx, accum_loss / pending)
         if step % int(tr.get("eval_steps", 40)) == 0:
             val_loss = evaluate(model, val_loader, device)
-            rec = {"step": step, "val_loss": round(val_loss, 4)}
-            print(rec)
-            with log_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec) + "\n")
+            improved = val_loss < best_val - es_min_delta
+            if improved:
+                best_val = val_loss
+                best_step = step
+                evals_since_best = 0
+                evals_since_lr = 0
+                model.save_pretrained(best_dir)
+                processor.save_pretrained(best_dir)
+            else:
+                evals_since_best += 1
+                evals_since_lr += 1
+            _log({
+                "step": step,
+                "val_loss": round(val_loss, 4),
+                "best_val_loss": round(best_val, 4),
+                "best_step": best_step,
+                "evals_since_best": evals_since_best,
+                "lr": round(optimizer.param_groups[0]["lr"], 8),
+            })
+            _write_state("running", epoch_idx, accum_loss / pending)
             if tr.get("eval_strategy", "steps") != "no":
                 ckpt = out_dir / f"checkpoint-{step}"
                 model.save_pretrained(ckpt)
                 processor.save_pretrained(ckpt)
+                _save_train_state(ckpt)
+                _sync_to_drive(ckpt, drive_root)
+                _prune_checkpoints(int(tr.get("save_total_limit", 0)))
+            # LR plateau adaptation: lower the LR when validation stalls.
+            if lr_patience > 0 and evals_since_lr >= lr_patience:
+                cur_lr = optimizer.param_groups[0]["lr"]
+                if cur_lr > min_lr:
+                    lr_state["scale"] *= lr_factor
+                    for group in optimizer.param_groups:
+                        group["lr"] = max(min_lr, group["lr"] * lr_factor)
+                    evals_since_lr = 0
+                    _log({"step": step, "lr_reduced_to": round(optimizer.param_groups[0]["lr"], 8)})
+            # Early stopping: stop when validation has not improved for N evals.
+            if es_patience > 0 and evals_since_best >= es_patience:
+                stopped_early = True
+                _log({"step": step, "early_stop": True, "best_val_loss": round(best_val, 4), "best_step": best_step})
         accum_loss = 0.0
         pending = 0
+        return stopped_early
 
     for epoch in range(epochs):
+        if resume_ckpt is not None and step >= (epoch + 1) * steps_per_epoch:
+            # This epoch was already completed before the interruption.
+            continue
         for batch in train_loader:
+            if micro < resume_micro:
+                # Skip batches already consumed before the interruption so a
+                # resumed run continues exactly where it stopped.
+                micro += 1
+                continue
             batch = move_to_device(batch, device)
             outputs = model(**batch)
             raw_loss = outputs.loss
@@ -292,16 +489,34 @@ def train(train_config: str, data_config: str, root: str | None = None) -> None:
             pending += 1
             micro += 1
             if pending == grad_accum:
-                _optimizer_step(epoch)
-        # flush any leftover micro-batches at the end of the epoch
+                if _optimizer_step(epoch):
+                    break
+        if stopped_early:
+            break
         _optimizer_step(epoch)
+        if stopped_early:
+            break
         ckpt = out_dir / f"checkpoint-epoch{epoch + 1}"
         model.save_pretrained(ckpt)
         processor.save_pretrained(ckpt)
+        _save_train_state(ckpt)
+        _sync_to_drive(ckpt, drive_root)
+        _prune_checkpoints(int(tr.get("save_total_limit", 0)))
+
+    # Export the best validation weights as the final adapter.
     final_dir = out_dir / "final"
-    model.save_pretrained(final_dir)
-    processor.save_pretrained(final_dir)
-    print(f"done: {final_dir}")
+    if best_step > 0 and best_dir.exists():
+        if final_dir.exists():
+            shutil.rmtree(final_dir)
+        shutil.copytree(best_dir, final_dir)
+        _log({"exported_final_from_best_step": best_step, "best_val_loss": round(best_val, 4)})
+    else:
+        model.save_pretrained(final_dir)
+        processor.save_pretrained(final_dir)
+    _sync_to_drive(final_dir, drive_root)
+    _sync_to_drive(log_path, drive_root)
+    _write_state("finished", epochs - 1, None)
+    print(f"done: {final_dir} (best_step={best_step}, best_val_loss={best_val:.4f}, early_stopped={stopped_early})")
 
 
 def main() -> None:
@@ -309,8 +524,9 @@ def main() -> None:
     parser.add_argument("--train-config", default="configs/train.yaml")
     parser.add_argument("--data-config", default="configs/data.yaml")
     parser.add_argument("--root", default=None)
+    parser.add_argument("--resume", action="store_true", help="Resume from the latest checkpoint-<step> in output_dir")
     args = parser.parse_args()
-    train(args.train_config, args.data_config, args.root)
+    train(args.train_config, args.data_config, args.root, resume=args.resume)
 
 
 if __name__ == "__main__":

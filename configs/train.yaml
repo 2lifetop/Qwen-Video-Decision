@@ -27,7 +27,7 @@ lora:
     - down_proj
 
 train:
-  output_dir: outputs/qwen2.5-vl-3b-lora
+  output_dir: outputs/qwen2.5-vl-3b-lora-v2
   num_train_epochs: 3
   per_device_train_batch_size: 1
   per_device_eval_batch_size: 1
@@ -46,3 +46,9 @@ train:
   report_to: none
   dataloader_num_workers: 0
   seed: 42
+  # Early stopping / plateau LR adaptation (validation-loss based)
+  early_stopping_patience: 6
+  early_stopping_min_delta: 0.0005
+  lr_reduce_patience: 3
+  lr_reduce_factor: 0.5
+  min_lr: 1.0e-6
