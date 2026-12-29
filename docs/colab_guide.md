@@ -9,9 +9,16 @@ Colab 预装了与驱动匹配的 CUDA 版 PyTorch，**不要执行 `uv sync` �
 数 GB 下载并可能破坏 GPU 支持）。项目已提供 `scripts/setup_colab.sh`，只安装缺失的包：
 
 ```
-transformers>=5.0,<6   peft>=0.15   accelerate>=1.4   qwen-vl-utils>=0.0.14
+transformers>=5.0,<6   datasets>=5.2   huggingface-hub>=2.4,<3
+peft>=0.15             accelerate>=1.4  qwen-vl-utils>=0.0.14
 eva-decord>=0.6.1      opencv-python-headless>=4.10  pyyaml  safetensors  einops
 ```
+
+- **为什么必须一起升级 `datasets`**：Colab 预装的 `datasets 5.0.x` 要求
+  `huggingface-hub<2.0`，而 `transformers 5.x` 要求 `huggingface-hub>=2.4`，两者冲突，
+  `pip install` 会报 `datasets 5.0.1 requires huggingface-hub<2.0 ... but you have
+  huggingface-hub 2.8.0`。`setup_colab.sh` 已把 `datasets` 升到 `>=5.2` 并显式安装
+  `huggingface-hub>=2.4,<3`，一次安装即可无冲突。
 
 - torchvision 0.26 移除了 `io.read_video`，项目统一用 `eva-decord` 解码视频（代码里已默认
   `FORCE_QWENVL_VIDEO_READER=decord`）。
@@ -133,6 +140,10 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
   使用的 `/content/Qwen4-Video-Decision` 不一致。新版克隆格已显式指定目录；如果你用的是旧版 Notebook，
   把克隆格改成 `git clone https://github.com/2lifetop/Qwen-Video-Decision.git /content/Qwen4-Video-Decision`
   即可（注意不要再用 `rm -rf` 删整个仓库目录，以免误删本地 `outputs/`）。
+- **`datasets 5.0.1 requires huggingface-hub<2.0 ... but you have huggingface-hub 2.8.0`**：
+  Colab 预装 datasets 与 transformers 5.x 的 hub 版本要求冲突。新版 `scripts/setup_colab.sh` 已加入
+  `datasets>=5.2` 修复；重新执行克隆格（会 `git pull` 最新代码）后再跑装包格即可。
+  也可以手动运行：`pip install -U "datasets>=5.2" "huggingface-hub>=2.4,<3"`。
 - **OOM**：把 `per_device_train_batch_size` 降到 1（`gradient_accumulation_steps` 改 16 保持有效 batch），
   或把 `max_pixels` 从 401408 降到 200704。
 - **速度慢/显存利用率低**：`dataloader_num_workers` 可提到 4；确认 GPU 是 A100 而非 T4（Colab 免费版可能给 T4，

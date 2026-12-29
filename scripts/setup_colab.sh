@@ -20,8 +20,14 @@ PY
 
 # NOTE: do NOT run `uv sync` / `pip install torch` on Colab: the preinstalled
 # torch already matches the A100 driver.  Only add missing packages.
+#
+# `datasets>=5.2` is required on Colab: the preinstalled datasets 5.0.x pins
+# huggingface-hub<2.0, which conflicts with transformers 5.x (needs >=2.4).
+# Upgrading datasets together with transformers/hub lets pip resolve cleanly.
 pip install -q --upgrade \
   "transformers>=5.0,<6" \
+  "datasets>=5.2" \
+  "huggingface-hub>=2.4,<3" \
   "peft>=0.15" \
   "accelerate>=1.4" \
   "qwen-vl-utils>=0.0.14" \
@@ -32,8 +38,11 @@ pip install -q --upgrade \
   "einops>=0.8"
 
 python - <<'PY'
-import transformers, peft, qwen_vl_utils, decord, cv2, torch
+import importlib.metadata as md
+import transformers, peft, qwen_vl_utils, decord, cv2, torch, datasets
 print("transformers:", transformers.__version__)
+print("datasets:", datasets.__version__)
+print("huggingface-hub:", md.version("huggingface-hub"))
 print("peft:", peft.__version__)
 print("qwen_vl_utils:", getattr(qwen_vl_utils, "__version__", "ok"))
 print("decord:", decord.__version__)
