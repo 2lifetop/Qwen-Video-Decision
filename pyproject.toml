@@ -20,6 +20,9 @@ dependencies = [
     "tqdm>=4.66",
     "einops>=0.8",
     "safetensors>=0.5",
+    # Qwen4-35B-A3B tokenizer/processor (remote code) needs tiktoken and xgrammar.
+    "tiktoken>=0.9",
+    "xgrammar>=0.2",
 ]
 
 [tool.uv]

@@ -18,14 +18,15 @@ import sys
 from pathlib import Path
 
 import torch
-from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
+from .model_compat import load_model, load_processor, needs_cuda_device_map
 from .vlm import (
     DEFAULT_MAX_CONTEXT_TOKENS,
     DEFAULT_TEXT_RESERVE,
     MIN_FRAME_PIXELS,
     encode_conversation,
     plan_video_budget,
+    unwrap_video_metadata,
 )
 
 # token per pixel factor: 1 token per (14*14*8) pixels
@@ -67,6 +68,8 @@ def main() -> None:
     parser.add_argument("--max-pixels", type=int, default=401408)
     parser.add_argument("--duration", type=float, default=None, help="override clip duration in seconds")
     parser.add_argument("--plan-only", action="store_true", help="print the token budget plan and exit")
+    parser.add_argument("--quantization", default=None, help="Optional: fp8 (Qwen4 on sm89+ GPU) or none")
+    parser.add_argument("--device-map", default=None, help="Optional transformers device_map (e.g. auto)")
     args = parser.parse_args()
 
     video_path = Path(args.video).resolve()
@@ -103,16 +106,27 @@ def main() -> None:
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
-    processor = AutoProcessor.from_pretrained(
+    processor = load_processor(
         args.model, min_pixels=video_min_pixels, max_pixels=video_max_pixels
     )
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        args.model, dtype=dtype, attn_implementation="sdpa", use_kernels=False
-    ).to(device)
+    device_map = args.device_map
+    if device_map is None and needs_cuda_device_map(args.model, args.quantization, device):
+        device_map = "cuda"
+    model = load_model(
+        args.model,
+        dtype=dtype,
+        attn_implementation="sdpa",
+        quantization=args.quantization,
+        device_map=device_map,
+    )
+    if device_map is None:
+        model = model.to(device)
     if args.adapter:
         from peft import PeftModel
 
-        model = PeftModel.from_pretrained(model, args.adapter).to(device)
+        model = PeftModel.from_pretrained(model, args.adapter)
+        if device_map is None:
+            model = model.to(device)
     model.eval()
 
     root = Path(__file__).resolve().parents[2]
@@ -140,7 +154,16 @@ def main() -> None:
             ],
         },
     ]
-    inputs = encode_conversation(processor, messages, add_generation_prompt=True).to(device)
+    inputs = unwrap_video_metadata(
+        encode_conversation(
+            processor,
+            messages,
+            add_generation_prompt=True,
+            video_min_pixels=video_min_pixels,
+            video_max_pixels=video_max_pixels,
+        )
+    )
+    inputs = {k: v.to(device) if hasattr(v, "to") else v for k, v in inputs.items()}
     n_input_tokens = int(inputs["input_ids"].shape[1])
     print(f"[tokens] input_ids={n_input_tokens} (context limit {args.max_context_tokens})", file=sys.stderr)
     try:

@@ -1,4 +1,4 @@
-"""LoRA SFT for Qwen2.5-VL-3B on the synthetic video-decision dataset.
+"""LoRA SFT for Qwen-VL video-decision models (Qwen2.5-VL-3B / Qwen4-35B-A3B).
 
 Usage:
     python -m qwen_video_decision.train --train-config configs/train.yaml --data-config configs/data.yaml
@@ -28,10 +28,10 @@ import torch
 import torch.nn as nn
 import yaml
 from torch.utils.data import DataLoader, Dataset
-from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 from peft import LoraConfig, PeftModel, get_peft_model
 
-from .vlm import MODEL_INPUT_KEYS, encode_conversation
+from .model_compat import load_model, load_processor, lora_target_pattern, needs_cuda_device_map
+from .vlm import encode_conversation, model_input_keys_for
 
 
 def _resolve_drive_root(candidate: str | None) -> str | None:
@@ -194,13 +194,17 @@ def build_messages(sample: dict[str, Any], root: Path, fps: float, max_frames: i
 
 
 class VideoDecisionDataset(Dataset):
-    def __init__(self, rows, root, processor, system_prompt, fps, max_frames):
+    def __init__(self, rows, root, processor, system_prompt, fps, max_frames,
+                 min_pixels: int | None = None, max_pixels: int | None = None):
         self.rows = rows
         self.root = root
         self.processor = processor
         self.system_prompt = system_prompt
         self.fps = fps
         self.max_frames = max_frames
+        self.input_keys = model_input_keys_for(processor)
+        self.min_pixels = min_pixels
+        self.max_pixels = max_pixels
 
     def __len__(self):
         return len(self.rows)
@@ -210,7 +214,11 @@ class VideoDecisionDataset(Dataset):
         if assistant_text is not None:
             full = full + [{"role": "assistant", "content": [{"type": "text", "text": assistant_text}]}]
         return encode_conversation(
-            self.processor, full, add_generation_prompt=(assistant_text is None)
+            self.processor,
+            full,
+            add_generation_prompt=(assistant_text is None),
+            video_min_pixels=self.min_pixels,
+            video_max_pixels=self.max_pixels,
         )
 
     def __getitem__(self, idx):
@@ -230,7 +238,7 @@ class VideoDecisionDataset(Dataset):
             "attention_mask": full_inputs["attention_mask"][0],
             "labels": labels,
         }
-        for key in MODEL_INPUT_KEYS:
+        for key in self.input_keys:
             if key in full_inputs and full_inputs[key] is not None:
                 value = full_inputs[key]
                 # mm_token_type_ids is (batch, seq); other keys are
@@ -248,13 +256,17 @@ def collate_fn(batch: list[dict[str, Any]], pad_token_id: int):
         "pixel_values": [], "image_grid_thw": [], "pixel_values_videos": [],
         "video_grid_thw": [], "second_per_grid_ts": [], "mm_token_type_ids": [],
     }
+    present_keys = set().union(*(x.keys() for x in batch))
+    # input_ids/attention_mask/labels are appended explicitly below; only
+    # collate the optional multimodal keys from the batch.
+    present_keys -= {"input_ids", "attention_mask", "labels"}
     for x in batch:
         pad = max_len - len(x["input_ids"])
         out["input_ids"].append(torch.nn.functional.pad(x["input_ids"], (pad, 0), value=pad_token_id))
         out["attention_mask"].append(torch.nn.functional.pad(x["attention_mask"], (pad, 0), value=0))
         out["labels"].append(torch.nn.functional.pad(x["labels"], (pad, 0), value=-100))
-        for key in MODEL_INPUT_KEYS:
-            if key in x:
+        for key in present_keys:
+            if key in x and key in out:
                 out[key].append(x[key])
     res = {
         "input_ids": torch.stack(out["input_ids"]),
@@ -403,7 +415,12 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
         print("[resume] no checkpoint-* found, starting from scratch", flush=True)
 
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
-    print("[setup] 正在加载处理器与模型（首次运行需从 HuggingFace 下载约 6GB，可能几分钟）...", flush=True)
+    model_name = mcfg["base"]
+    print(
+        f"[setup] 正在加载处理器与模型（{model_name}；首次运行需从 HuggingFace 下载权重，"
+        "3B 约 6GB，35B-A3B 约 114GB，可能几十分钟）...",
+        flush=True,
+    )
     # Heartbeat during model loading/download: first line after ~60s, then every
     # 5 minutes, so a long download never looks like a hung cell.
     setup_schedule = _heartbeat_schedule()
@@ -429,16 +446,21 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     if setup_schedule is not None:
         setup_hb_thread = threading.Thread(target=_setup_heartbeat, daemon=True, name="qvd-setup-heartbeat")
         setup_hb_thread.start()
-    processor = AutoProcessor.from_pretrained(
-        mcfg["base"], min_pixels=int(mcfg["min_pixels"]), max_pixels=int(mcfg["max_pixels"])
+    processor = load_processor(
+        model_name, min_pixels=int(mcfg["min_pixels"]), max_pixels=int(mcfg["max_pixels"])
     )
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        mcfg["base"],
+    quantization = mcfg.get("quantization")
+    device_map = mcfg.get("device_map")
+    if device_map is None and needs_cuda_device_map(model_name, quantization, device):
+        device_map = "cuda"
+    if quantization and str(quantization).strip().lower() not in ("none", "bf16", "bfloat16"):
+        print(f"[setup] 量化加载: {quantization}", flush=True)
+    model = load_model(
+        model_name,
         dtype=dtype,
         attn_implementation=mcfg.get("attn_implementation", "sdpa"),
-        # transformers 5.x otherwise auto-loads hub kernels (liger/triton),
-        # which fail on this Windows env where triton is unavailable.
-        use_kernels=False,
+        quantization=quantization,
+        device_map=device_map,
     )
     setup_stop.set()
     print(f"[setup] 模型加载完成，用时 {_fmt_minutes(time.time() - setup_started)}", flush=True)
@@ -454,11 +476,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     # list of names would also match the vision tower's MLP (gate/up/down),
     # and exclude_modules=["visual"] did not filter it in PEFT 0.22.
     tm = lcfg["target_modules"]
-    if isinstance(tm, str):
-        target_modules: Any = tm
-    else:
-        names = "|".join(re.escape(str(x)) for x in tm)
-        target_modules = rf".*language_model\..*({names})$"
+    target_modules = lora_target_pattern(tm)
     lora_config = LoraConfig(
         r=int(lcfg["r"]),
         lora_alpha=int(lcfg["alpha"]),
@@ -474,7 +492,8 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     else:
         model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
-    model.to(device)
+    if device_map is None:
+        model.to(device)
     print(f"[setup] 模型已加载到 {device}，正在构建数据集...", flush=True)
 
     system_prompt = (root_path / "prompts" / "decision_system.txt").read_text(encoding="utf-8").strip()
@@ -485,8 +504,16 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
     fps = float(mcfg.get("fps", 1.0))
     max_frames = int(mcfg.get("max_video_frames", 16))
 
-    train_ds = VideoDecisionDataset(train_rows, root_path, processor, system_prompt, fps, max_frames)
-    val_ds = VideoDecisionDataset(val_rows, root_path, processor, system_prompt, fps, max_frames)
+    video_min_pixels = int(mcfg["min_pixels"])
+    video_max_pixels = int(mcfg["max_pixels"])
+    train_ds = VideoDecisionDataset(
+        train_rows, root_path, processor, system_prompt, fps, max_frames,
+        min_pixels=video_min_pixels, max_pixels=video_max_pixels,
+    )
+    val_ds = VideoDecisionDataset(
+        val_rows, root_path, processor, system_prompt, fps, max_frames,
+        min_pixels=video_min_pixels, max_pixels=video_max_pixels,
+    )
     pad_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
 
     g = torch.Generator()
@@ -949,7 +976,7 @@ def train(train_config: str, data_config: str, root: str | None = None, resume: 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="LoRA SFT for Qwen2.5-VL-3B")
+    parser = argparse.ArgumentParser(description="LoRA SFT for Qwen-VL video-decision models")
     parser.add_argument("--train-config", default="configs/train.yaml")
     parser.add_argument("--data-config", default="configs/data.yaml")
     parser.add_argument("--root", default=None)

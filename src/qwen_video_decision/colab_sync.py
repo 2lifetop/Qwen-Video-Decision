@@ -45,14 +45,29 @@ OVERRIDES_REL = "configs/train_colab.overrides.json"
 TRAIN_CFG_REL = "configs/train_colab.yaml"
 
 # Keys accepted by the notebook's OVERRIDES dict -> config sections.
-MODEL_KEYS = {"min_pixels", "max_pixels", "fps", "max_video_frames"}
-LORA_KEYS = {"lora_r": "r", "lora_alpha": "alpha", "lora_dropout": "dropout"}
+# ``model_base``/``quantization``/``device_map`` let the same Colab notebook
+# switch between Qwen2.5-VL-3B (test) and Qwen4-35B-A3B (FP8 on sm89+ GPUs).
+MODEL_KEYS = {
+    "min_pixels": "min_pixels",
+    "max_pixels": "max_pixels",
+    "fps": "fps",
+    "max_video_frames": "max_video_frames",
+    "model_base": "base",
+    "quantization": "quantization",
+    "device_map": "device_map",
+}
+LORA_KEYS = {
+    "lora_r": "r",
+    "lora_alpha": "alpha",
+    "lora_dropout": "dropout",
+    "lora_target_modules": "target_modules",
+}
 
 # Files whose change requires reinstalling Python packages.
 DEPS_FILES = ("scripts/setup_colab.sh", "pyproject.toml")
 IMPORT_CHECK = (
     "import torch, transformers, peft, accelerate, qwen_vl_utils, decord, "
-    "cv2, yaml, safetensors, einops, datasets, huggingface_hub"
+    "cv2, yaml, safetensors, einops, datasets, huggingface_hub, tiktoken"
 )
 
 # Files whose change invalidates generated videos/splits/eval set.
@@ -91,7 +106,7 @@ def apply_overrides(cfg: dict[str, Any], overrides: dict[str, Any]) -> dict[str,
         if key in ("resume", "heartbeat_seconds", "heartbeat_first_seconds"):
             continue
         if key in MODEL_KEYS:
-            cfg.setdefault("model", {})[key] = value
+            cfg.setdefault("model", {})[MODEL_KEYS[key]] = value
         elif key in LORA_KEYS:
             cfg.setdefault("lora", {})[LORA_KEYS[key]] = value
         else:

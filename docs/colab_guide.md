@@ -3,6 +3,11 @@
 目标：把本项目迁移到 Google Colab 训练 Qwen2.5-VL-3B LoRA 决策模型，
 尽量利用显存、降低断线损失、并保证结果可复现。
 
+> **模型说明**：当前 v2 的 Qwen2.5-VL-3B 训练仅用于测试。项目已兼容 Qwen4-35B-A3B
+> （`configs/train_qwen4.yaml`、Notebook 的 `MODEL_PRESET`），但 35B 的 bf16 权重约 114GB、
+> FP8 约 60GB，需要 H100 80GB / RTX PRO 6000 96GB 等 sm89+ 大显存；L4/A100 40GB 与本机 16GB
+> 无法直接训练。详见 [qwen4_guide.md](qwen4_guide.md)。
+
 ## 1. 环境要点（最重要）
 
 Colab 预装了与驱动匹配的 CUDA 版 PyTorch，**不要执行 `uv sync` 或重装 torch**（会浪费
@@ -136,6 +141,20 @@ Notebook 中“## 训练设置快捷修改”下面的一格是给非开发者�
 | 从零重训（不用续训） | 换新 `output_dir`（推荐）；或 `resume: False`（会覆盖同名目录） |
 | 调整心跳汇报间隔 | `heartbeat_first_seconds: 60`（首次心跳延迟，默认 60 秒就先报一次）、`heartbeat_seconds: 300`（之后每 5 分钟一次；改小如 60 更频繁，0=关闭） |
 | 不把 checkpoint 存 Drive | 把 `train_colab.yaml` 的 `drive_sync_dir` 改成 `null` 或删掉该行 |
+
+### 切换到 Qwen4-35B-A3B
+
+`OVERRIDES` 现在由 `MODEL_PRESET` 展开，预设为 `qwen2.5-vl-3b`（当前测试）与
+`qwen4-35b-a3b-fp8`（Qwen4 35B）。切到 Qwen4 时：
+
+1. 把 `MODEL_PRESET` 改成 `"qwen4-35b-a3b-fp8"`（会自动写入 `model.base=Qwen/Qwen4-35B-A3B-FP8`、
+   `quantization=fp8` 和含 GatedDeltaNet 层的 `lora_target_modules`）；
+2. 把 `output_dir` 改成新目录名（如 `outputs/qwen4-35b-a3b-lora-v1`），避免与 3B 实验混用；
+3. 运行时必须是 **sm89+ 大显存 GPU**（H100 80GB / RTX PRO 6000 96GB 等）。Colab L4 22.5GB 与
+   A100 40GB 放不下 FP8 35B（A100 还会被反量化回 bf16），本机 16GB 更不行；
+4. 评测格会自动读取 `configs/train_colab.yaml` 的 `model.base` 和 `quantization`，无需手改。
+
+完整说明（参数体量、FP8/4-bit 路线、已做验证与限制）见 [qwen4_guide.md](qwen4_guide.md)。
 
 **续训注意**：已有 checkpoint 时继续训练，不要改 `per_device_train_batch_size`、
 `gradient_accumulation_steps`、`learning_rate`（优化器状态和学习率调度与它们绑定），

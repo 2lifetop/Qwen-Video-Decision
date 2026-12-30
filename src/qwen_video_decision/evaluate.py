@@ -582,6 +582,8 @@ def generate_predictions(
     max_new_tokens: int = 256,
     min_pixels: int = 200704,
     max_pixels: int = 401408,
+    quantization: str | None = None,
+    device_map: str | None = None,
 ) -> dict[str, str]:
     """Run the VLM on each sample and return raw output strings keyed by id.
 
@@ -595,20 +597,30 @@ def generate_predictions(
     # torchvision>=0.26 removed io.read_video; force qwen_vl_utils to use decord.
     os.environ.setdefault("FORCE_QWENVL_VIDEO_READER", "decord")
     import torch
-    from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
-    from .vlm import encode_conversation
+    from .model_compat import load_model, load_processor, needs_cuda_device_map
+    from .vlm import encode_conversation, unwrap_video_metadata
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.bfloat16 if device == "cuda" else torch.float32
-    processor = AutoProcessor.from_pretrained(model_name, min_pixels=min_pixels, max_pixels=max_pixels)
-    model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        model_name, dtype=dtype, attn_implementation="sdpa", use_kernels=False
-    ).to(device)
+    processor = load_processor(model_name, min_pixels=min_pixels, max_pixels=max_pixels)
+    if device_map is None and needs_cuda_device_map(model_name, quantization, device):
+        device_map = "cuda"
+    model = load_model(
+        model_name,
+        dtype=dtype,
+        attn_implementation="sdpa",
+        quantization=quantization,
+        device_map=device_map,
+    )
+    if device_map is None:
+        model = model.to(device)
     if adapter:
         from peft import PeftModel
 
-        model = PeftModel.from_pretrained(model, adapter).to(device)
+        model = PeftModel.from_pretrained(model, adapter)
+        if device_map is None:
+            model = model.to(device)
     model.eval()
 
     system_prompt_path = root / "prompts" / "decision_system.txt"
@@ -630,7 +642,16 @@ def generate_predictions(
             }
         )
         try:
-            inputs = encode_conversation(processor, messages, add_generation_prompt=True).to(device)
+            inputs = unwrap_video_metadata(
+                encode_conversation(
+                    processor,
+                    messages,
+                    add_generation_prompt=True,
+                    video_min_pixels=min_pixels,
+                    video_max_pixels=max_pixels,
+                )
+            )
+            inputs = {k: v.to(device) if hasattr(v, "to") else v for k, v in inputs.items()}
             with torch.no_grad():
                 generated = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
             out = processor.batch_decode(generated[:, inputs["input_ids"].shape[1] :], skip_special_tokens=True)[0]
@@ -680,6 +701,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-new-tokens", type=int, default=256, help="Generation budget for --model mode")
     parser.add_argument("--min-pixels", type=int, default=200704, help="Processor min_pixels for --model mode")
     parser.add_argument("--max-pixels", type=int, default=401408, help="Processor max_pixels for --model mode")
+    parser.add_argument(
+        "--quantization",
+        default=None,
+        help="Optional quantization for --model mode: fp8 (Qwen4 on sm89+ GPU) or none",
+    )
+    parser.add_argument(
+        "--device-map",
+        default=None,
+        help="Optional transformers device_map for --model mode (e.g. auto); skips .to(device)",
+    )
     return parser
 
 
@@ -744,6 +775,8 @@ def main(argv: list[str] | None = None) -> int:
             max_new_tokens=args.max_new_tokens,
             min_pixels=args.min_pixels,
             max_pixels=args.max_pixels,
+            quantization=args.quantization,
+            device_map=args.device_map,
         )
         metadata["model"] = model_name
         metadata["adapter"] = adapter

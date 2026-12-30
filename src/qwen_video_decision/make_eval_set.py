@@ -55,6 +55,7 @@ def compare_eval(
     root: str | None = None,
     max_new_tokens: int = 256,
     fps: float = 2.0,
+    model: str = "Qwen/Qwen2.5-VL-3B-Instruct",
 ) -> dict[str, Any]:
     """Evaluate base model and adapter on the held-out set; return summary dict."""
     root_path = Path(root) if root else Path(__file__).resolve().parents[2]
@@ -68,7 +69,7 @@ def compare_eval(
         out_json = root_path / "reports" / f"eval_{name}.json"
         preds = root_path / "reports" / f"predictions_{name}.jsonl"
         cmd = [py, "-m", "qwen_video_decision.evaluate", "--split", eval_split,
-               "--model", "Qwen/Qwen2.5-VL-3B-Instruct", "--output", str(out_json),
+               "--model", model, "--output", str(out_json),
                "--save-predictions", str(preds), "--max-new-tokens", str(max_new_tokens),
                "--fps", str(fps), "--root", str(root_path)]
         if adapter_path:
@@ -130,12 +131,13 @@ def main() -> None:
     p_cmp = sub.add_parser("compare", help="evaluate base and adapter on the eval set")
     p_cmp.add_argument("--adapter", required=True)
     p_cmp.add_argument("--eval-split", default="data/eval_set/eval.jsonl")
+    p_cmp.add_argument("--model", default="Qwen/Qwen2.5-VL-3B-Instruct", help="base model id/path")
     p_cmp.add_argument("--root", default=None)
     args = parser.parse_args()
     if args.cmd == "build":
         print(json.dumps(build_eval_set(args.config, args.root), ensure_ascii=False, indent=2))
     elif args.cmd == "compare":
-        compare_eval(args.adapter, args.eval_split, args.root)
+        compare_eval(args.adapter, args.eval_split, args.root, model=args.model)
     else:
         parser.print_help()
 

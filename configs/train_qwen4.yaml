@@ -1,0 +1,81 @@
+# LoRA SFT configuration for Qwen4-35B-A3B on the video-decision dataset.
+#
+# Hardware reality check (verified against the official model config / Unsloth benchmarks):
+# - Qwen4-35B-A3B has 55.96B parameters (32.2B routed MoE experts + 20.5B n-gram/PLE table).
+#   The bf16 checkpoint is ~114 GB and bf16 LoRA training peaks around 84 GB VRAM
+#   (Unsloth, 1024-token text), so a 16GB / 24GB / 40GB GPU cannot train it in bf16.
+# - The official FP8 checkpoint Qwen/Qwen4-35B-A3B-FP8 is ~60 GB and requires a GPU
+#   with compute capability >= 8.9 (H100/H200/L4/RTX 4090/RTX PRO 6000). On older
+#   GPUs (A100 is sm80) transformers dequantizes FP8 back to bf16 -> ~114 GB, OOM.
+# - Recommended for this config: H100 80GB or RTX PRO 6000 96GB (FP8, ~57-60 GB peak).
+# - For 16GB GPUs / Colab L4/T4 use Unsloth's pre-quantized 4-bit build instead;
+#   plain transformers/PEFT cannot 4-bit quantize Qwen4's 3-D routed experts.
+#
+# Compatibility status: input encoding, LoRA target matching, tiny-model
+# forward/backward/generate and FP8 weight loading + PEFT wrapping were verified
+# locally; full 35B training was NOT run here (no GPU with enough memory).
+model:
+  base: Qwen/Qwen4-35B-A3B-FP8
+  dtype: bfloat16
+  attn_implementation: sdpa
+  gradient_checkpointing: true
+  # fp8 -> use the checkpoint's fine-grained FP8 weights (sm89+ GPU required).
+  # Set to null/bf16 to load the 114 GB bf16 weights instead.
+  quantization: fp8
+  # device_map is auto-set to "cuda" for FP8 on CUDA; uncomment to override
+  # device_map: cuda
+  # Video token budget: 8 frames at 448x448 = 8 * 200704 / 1568 = 1024 tokens.
+  min_pixels: 200704
+  max_pixels: 401408
+  fps: 2.0
+  max_video_frames: 16
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  # Qwen4 has 30 GatedDeltaNet layers (linear_attn: in_proj_qkv/z/a/b, out_proj)
+  # and 10 full-attention layers (self_attn: q/k/v/o). gate/up/down only match
+  # the shared expert (routed experts are 3-D nn.Parameters, not nn.Linear).
+  # The literal dot in the regex also keeps k_proj from matching indexer.index_qk_proj.
+  target_modules:
+    - q_proj
+    - k_proj
+    - v_proj
+    - o_proj
+    - in_proj_qkv
+    - in_proj_z
+    - in_proj_a
+    - in_proj_b
+    - out_proj
+    - gate_proj
+    - up_proj
+    - down_proj
+
+train:
+  output_dir: outputs/qwen4-35b-a3b-lora-v1
+  num_train_epochs: 3
+  per_device_train_batch_size: 1
+  per_device_eval_batch_size: 1
+  gradient_accumulation_steps: 8
+  learning_rate: 1.0e-4
+  lr_scheduler_type: cosine
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  logging_steps: 5
+  eval_strategy: steps
+  eval_steps: 25
+  save_steps: 25
+  save_total_limit: 2
+  bf16: true
+  report_to: none
+  dataloader_num_workers: 2
+  seed: 42
+  early_stopping_patience: 6
+  early_stopping_min_delta: 0.0005
+  lr_reduce_patience: 3
+  lr_reduce_factor: 0.5
+  min_lr: 1.0e-6
+  # Google Drive output directory (only used on Colab when Drive is mounted).
+  drive_sync_dir: /content/drive/MyDrive/qwen-video-decision/checkpoints

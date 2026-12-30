@@ -3,6 +3,12 @@
 面向 Qwen 系列模型（默认 **Qwen2.5-VL-3B-Instruct**）的**原生视频输入决策模型**训练项目：
 - 四类任务：结构化决策、多选问答、内容审核判定、推荐排序
 - 合成视频数据生成 → 校验 → 分层划分 → LoRA SFT → 推理验证
+- 已兼容 **Qwen4-35B-A3B**（`model_type=qwen4_moe`，`Qwen4VLProcessor` 远程代码），详见 [docs/qwen4_guide.md](docs/qwen4_guide.md)
+
+> **硬件提示**：当前 `Qwen2.5-VL-3B` 的 v2 训练只用于测试。Qwen4-35B-A3B 共 55.96B 参数
+> （bf16 权重约 114GB，bf16 LoRA 训练峰值约 84GB 显存），本机 16GB 与 Colab L4/A100 40GB 均无法
+> 直接训练；需官方 FP8 权重（约 60GB）+ H100 80GB / RTX PRO 6000 96GB 等 sm89+ 大显存 GPU，
+> 或使用 Unsloth 的 bnb-4bit 预量化版本。本项目只做了兼容适配与极小模型验证，**未在本机训练 35B**。
 
 ## 目录结构
 
@@ -14,17 +20,18 @@ src/qwen_video_decision/
   render.py         绘图原语与 mp4 写入
   generate_data.py  合成视频 + 标注数据生成
   validate_data.py  校验、分层划分、统计报告
-  vlm.py            Qwen2.5-VL 输入编码（视频解码帧张量 → processor）
-  train.py          Qwen2.5-VL-3B LoRA SFT
+  model_compat.py   模型族识别与加载（Qwen2.5-VL / Qwen4，FP8、LoRA 目标层）
+  vlm.py            Qwen-VL 输入编码（Qwen2.5-VL Jinja 路径 + Qwen4 Python encoder 路径）
+  train.py          Qwen-VL LoRA SFT（Qwen2.5-VL-3B / Qwen4-35B-A3B）
   infer.py          单条推理/冒烟验证
   evaluate.py       测试集离线评测（四类任务指标 + NDCG）
-  teacher_label.py  教师模型标注脚手架（真实视频扩展用）
+  teacher_label.py  教师模型标注脚手架（真实视频扩展用；本地后端支持 Qwen4）
 data/
   videos/           生成的 mp4（gitignore）
   generated/        每任务一个 jsonl + summary.json
   splits/           train.jsonl / val.jsonl / test.jsonl
 reports/            data_report.md、previews/、eval_report.json
-docs/               data_card.md、roadmap.md
+docs/               data_card.md、roadmap.md、colab_guide.md、qwen4_guide.md
 tests/              test_schema.py（unittest）
 outputs/            LoRA 权重与训练日志（gitignore）
 scripts/            generate_data.ps1、train.ps1 一键脚本
@@ -135,6 +142,15 @@ $env:PYTHONPATH = "src"
 - 原生视频输入：训练样本通过 `qwen_vl_utils.process_vision_info` 解码 mp4（decord），以帧张量 + `video_metadata` 传入 processor；`fps=2.0`、`max_frames=16`
 - 16 GB 显存下：batch=1，梯度累积=8，`max_pixels=401408`（若 OOM 可下调 `configs/train.yaml` 中 `max_pixels` / `max_video_frames` 或 `lora.r`）
 - 仅对 assistant 回答部分计算 loss（prompt 部分 label 置 -100）
+
+### Qwen4-35B-A3B
+
+- 配置：`configs/train_qwen4.yaml`（`base: Qwen/Qwen4-35B-A3B-FP8`，`quantization: fp8`，`output_dir: outputs/qwen4-35b-a3b-lora-v1`）
+- LoRA 目标层：`q/k/v/o` + GatedDeltaNet 的 `in_proj_qkv/in_proj_z/in_proj_a/in_proj_b/out_proj` + `gate/up/down`（shared expert），共 310 个模块、r=16 约 21.2M 可训练参数
+- 输入：`Qwen4VLProcessor`（`trust_remote_code=True`，需 `tiktoken`、`xgrammar`）+ `reasoning_effort="off"`；视频 `min_pixels/max_pixels` 注入到 video 条目；forward 无 `second_per_grid_ts`
+- Colab：在 `scripts/colab_train.ipynb` 快捷设置格把 `MODEL_PRESET` 改为 `"qwen4-35b-a3b-fp8"` 并把 `output_dir` 换成新目录名；评测格自动读取模型与量化设置
+- **硬件**：bf16 权重约 114GB、bf16 LoRA 峰值约 84GB；官方 FP8 约 60GB 且需 sm89+（H100 80GB / RTX PRO 6000 96GB 等）。本机 16GB、Colab L4/A100 40GB 均不可行；16GB 卡请用 Unsloth bnb-4bit 预量化路线
+- 状态：兼容层已通过 101 项单元测试与极小模型/真实 processor 冒烟；**35B 真实训练未在本机运行**。详见 [docs/qwen4_guide.md](docs/qwen4_guide.md)
 
 ## 后续可扩展
 

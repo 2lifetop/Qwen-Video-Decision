@@ -35,7 +35,9 @@ pip install -q --upgrade \
   "opencv-python-headless>=4.10" \
   "pyyaml>=6.0" \
   "safetensors>=0.5" \
-  "einops>=0.8"
+  "einops>=0.8" \
+  "tiktoken>=0.9" \
+  "xgrammar>=0.2"
 
 python - <<'PY'
 import importlib.metadata as md

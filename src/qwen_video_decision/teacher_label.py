@@ -427,6 +427,9 @@ class LocalTransformersBackend(Backend):
                 "local_transformers backend requires torch and transformers "
                 "(pip install torch transformers). Use --backend openai_compatible otherwise."
             ) from exc
+        from .model_compat import is_qwen4_processor, needs_remote_code
+
+        remote = needs_remote_code(self.model_id)
         try:
             from transformers import AutoModelForImageTextToText as _AutoModel
         except Exception:
@@ -434,8 +437,13 @@ class LocalTransformersBackend(Backend):
                 from transformers import AutoModelForVision2Seq as _AutoModel
             except Exception:
                 from transformers import Qwen2_5_VLForConditionalGeneration as _AutoModel
-        processor = AutoProcessor.from_pretrained(self.model_id)
+        proc_kwargs: dict[str, Any] = {}
+        if remote:
+            proc_kwargs["trust_remote_code"] = True
+        processor = AutoProcessor.from_pretrained(self.model_id, **proc_kwargs)
         kwargs: dict[str, Any] = {"attn_implementation": self.attn_implementation}
+        if remote:
+            kwargs["trust_remote_code"] = True
         if self.dtype == "auto":
             kwargs["torch_dtype"] = "auto"
         else:
@@ -483,8 +491,18 @@ class LocalTransformersBackend(Backend):
                 + [{"type": "text", "text": f"[任务类型: {req.task}]\n{req.instruction}"}],
             },
         ]
-        text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        inputs = processor(text=[text], images=images, padding=True, return_tensors="pt")
+        if is_qwen4_processor(processor):
+            # Qwen4 renders chat with a Python encoder and takes input_ids;
+            # pass plain PIL images (the tokenizer emits one pad per image).
+            ids = processor.apply_chat_template(
+                messages, tokenize=True, add_generation_prompt=True, reasoning_effort="off"
+            )
+            if isinstance(ids, list) and ids and isinstance(ids[0], list):
+                ids = ids[0]
+            inputs = processor(input_ids=ids, images=images, padding=True, return_tensors="pt")
+        else:
+            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = processor(text=[text], images=images, padding=True, return_tensors="pt")
         device = next(model.parameters()).device
         inputs = {k: (v.to(device) if hasattr(v, "to") else v) for k, v in inputs.items()}
         with torch.no_grad():
