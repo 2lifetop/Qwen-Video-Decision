@@ -23,6 +23,7 @@ wandb/
 
 # Large / environment-specific logs (keep reports/eval_*.json and previews)
 reports/smoke/
+reports/local_eval/
 *.log
 
 # OS / editors
